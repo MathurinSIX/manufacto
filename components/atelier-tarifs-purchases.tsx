@@ -24,11 +24,21 @@ const DISCOVERY_PACKS = [
     discipline: "menuiserie",
     title: "Pack découverte menuiserie",
     price: "30€",
-    line1: "2h de menuiserie / de céramique en autonomie encadrée",
-    line2: "",
+    line1: "2h de menuiserie en",
+    line2: "autonomie encadrée",
     accent: "#f56800",
     reserveClassName:
       "mt-2 text-sm font-semibold text-[#f56800] underline underline-offset-2",
+  },
+  {
+    discipline: "ceramique",
+    title: "Pack découverte céramique",
+    price: "30€",
+    line1: "2h de céramique en",
+    line2: "autonomie encadrée",
+    accent: "#d73459",
+    reserveClassName:
+      "mt-2 text-sm font-semibold text-[#d73459] underline underline-offset-2",
   },
 ] as const;
 
@@ -152,7 +162,7 @@ export async function AtelierDiscoveryPackGrid({
   );
 
   return (
-    <div className={`grid gap-2 md:grid-cols-2 ${compact ? "max-w-xl" : ""}`}>
+    <div className={`grid gap-2 sm:grid-cols-2 lg:grid-cols-3 ${compact ? "max-w-xl" : ""}`}>
       {DISCOVERY_PACKS.map((pack) => {
         const activity = activityIdByDiscipline.get(pack.discipline);
         const squareProductId = activity?.square_product_id ?? null;
@@ -399,7 +409,7 @@ export async function AtelierDiscoveryPackStrip() {
           limitée à un achat par personne
         </span>
       </p>
-      <div className="grid flex-1 gap-3 sm:grid-cols-2">
+      <div className="grid flex-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {DISCOVERY_PACKS.map((pack) => {
           const activity = activityIdByDiscipline.get(pack.discipline);
           const squareProductId = activity?.square_product_id ?? null;

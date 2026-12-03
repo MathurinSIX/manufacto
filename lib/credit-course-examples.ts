@@ -15,7 +15,7 @@ export async function loadCreditCourseExamples(): Promise<CreditCourseExample[]>
 
   const { data: activities, error } = await supabase
     .from("activity")
-    .select("id, name, nb_credits, image_url, image_urls")
+    .select("id, name, nb_credits, price, image_url, image_urls")
     .eq("type", "cours")
     .is("deleted_at", null)
     .not("nb_credits", "is", null)
@@ -31,6 +31,10 @@ export async function loadCreditCourseExamples(): Promise<CreditCourseExample[]>
       activityId: activity.id,
       name: activity.name,
       credits: Number(activity.nb_credits),
+      priceEuros:
+        activity.price != null && Number.isFinite(Number(activity.price))
+          ? Number(activity.price)
+          : null,
       imageUrl: resolveActivityImages(activity.image_url, activity.image_urls)[0],
     }))
     .filter((activity) => Number.isFinite(activity.credits) && activity.credits > 0);

@@ -42,6 +42,7 @@ import {
 } from "@/lib/email/types";
 import { loadEmailTemplate } from "@/lib/email/load-email-template";
 import { resolveAccountUserId } from "@/lib/account-share";
+import { formatReservedMachineLabels } from "@/lib/workshop-machines";
 const ASSET_IMAGE_EXTENSIONS = new Set([".jpg", ".jpeg", ".png", ".webp", ".gif"]);
 const ACTIVITY_IMAGE_MIME_TYPES = new Set([
   "image/jpeg",
@@ -1292,6 +1293,7 @@ export type TodayCourseSession = {
     isSameDayBooking: boolean;
     arrival: string;
     departure: string;
+    reservedMachineLabels: string[];
   }>;
   publicRegisteredUsers: Array<{
     name: string;
@@ -1311,6 +1313,7 @@ export type TodayVisitor = {
   departure: string;
   isSameDayBooking: boolean;
   source: "registration" | "public";
+  reservedMachineLabels: string[];
 };
 
 const TODAY_INCLUDED_ACTIVITY_TYPES = new Set([
@@ -1395,7 +1398,9 @@ export async function getTodayCoursesWithSubscriptions(dateKey?: string) {
 
   const { data: registrations, error: registrationsError } = await supabase
     .from("registration")
-    .select("id, user_id, session_id, created_at, reserved_start_ts, reserved_end_ts")
+    .select(
+      "id, user_id, session_id, created_at, reserved_start_ts, reserved_end_ts, reserved_machines",
+    )
     .in("session_id", sessionIds);
 
   if (registrationsError) {
@@ -1508,6 +1513,9 @@ export async function getTodayCoursesWithSubscriptions(dateKey?: string) {
       const email = user?.email ?? "";
       const arrival = formatParisTime(new Date(arrivalTs));
       const departure = formatParisTime(new Date(departureTs));
+      const reservedMachineLabels = formatReservedMachineLabels(
+        registration.reserved_machines,
+      );
 
       visitors.push({
         name,
@@ -1518,6 +1526,7 @@ export async function getTodayCoursesWithSubscriptions(dateKey?: string) {
         departure,
         isSameDayBooking,
         source: "registration",
+        reservedMachineLabels,
       });
 
       return {
@@ -1526,6 +1535,7 @@ export async function getTodayCoursesWithSubscriptions(dateKey?: string) {
         isSameDayBooking,
         arrival,
         departure,
+        reservedMachineLabels,
       };
     });
 
@@ -1542,6 +1552,7 @@ export async function getTodayCoursesWithSubscriptions(dateKey?: string) {
         departure: sessionEndLabel,
         isSameDayBooking,
         source: "public",
+        reservedMachineLabels: [],
       });
 
       return {

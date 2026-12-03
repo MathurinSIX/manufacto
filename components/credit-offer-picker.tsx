@@ -16,6 +16,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
   examplesForCredits,
+  examplesForCustomEuroRange,
+  giftTierBelowCustomEuros,
   practiceHoursLabel,
   type CreditCourseExample,
   type PracticeCreditRate,
@@ -23,6 +25,7 @@ import {
 import {
   formatCreditRate,
   minimumCustomAmountCents,
+  nominalRateCentsForAmount,
   quoteCustomCredits,
   type CreditTier,
 } from "@/lib/credit-rates";
@@ -59,6 +62,13 @@ type CreditOfferPickerProps = {
 };
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const COURSE_EXAMPLES_LIMIT = 5;
+
+function displayPackRate(pack: CreditTier) {
+  const nominal = nominalRateCentsForAmount(pack.amountCents);
+  if (nominal) return formatCreditRate(nominal, 1);
+  return formatCreditRate(pack.amountCents, pack.credits);
+}
 
 export function CreditOfferPicker({
   packs,
@@ -77,7 +87,7 @@ export function CreditOfferPicker({
   );
   const minimumCents = minimumCustomAmountCents(tiers);
   const presetPack =
-    tiers.find((pack) => pack.amountCents === 7200) ?? tiers[0];
+    tiers.find((pack) => pack.amountCents === 6000) ?? tiers[0];
   const [selectedId, setSelectedId] = useState<string | "custom">(
     presetPack?.id ?? "custom",
   );
@@ -104,7 +114,19 @@ export function CreditOfferPicker({
     selectedId === "custom"
       ? customQuote?.amountCents ?? 0
       : selectedPack?.amountCents ?? 0;
-  const matchedExamples = examplesForCredits(examples, selectedCredits, 3);
+  const matchedExamples = useMemo(() => {
+    if (selectedId === "custom" && customEuros > 100) {
+      const tierEuros = tiers.map((pack) => pack.amountCents / 100);
+      const lowerEuros = giftTierBelowCustomEuros(tierEuros, customEuros);
+      return examplesForCustomEuroRange(
+        examples,
+        lowerEuros,
+        customEuros,
+        COURSE_EXAMPLES_LIMIT,
+      );
+    }
+    return examplesForCredits(examples, selectedCredits, COURSE_EXAMPLES_LIMIT);
+  }, [selectedId, customEuros, tiers, examples, selectedCredits]);
   const accent = mode === "gift" ? "#4a56dd" : "#f56800";
 
   async function payGift() {
@@ -239,7 +261,7 @@ export function CreditOfferPicker({
                 {pack.credits} crédit{pack.credits > 1 ? "s" : ""}
               </p>
               <p className="mt-0.5 text-xs text-black/45">
-                {formatCreditRate(pack.amountCents, pack.credits)}
+                {displayPackRate(pack)}
               </p>
             </button>
           );
@@ -436,6 +458,11 @@ export function CreditOfferPicker({
   );
 }
 
+const examplesSectionTitleClass = (compact: boolean) =>
+  compact
+    ? "text-xl font-bold tracking-tight text-[#f56800]"
+    : "text-2xl font-bold tracking-tight text-[#f56800]";
+
 function CreditExamples({
   compact,
   selectedCredits,
@@ -466,13 +493,16 @@ function CreditExamples({
           ? `Avec ${selectedCredits} crédit${selectedCredits > 1 ? "s" : ""}, par exemple`
           : "Exemples de cours"}
       </p>
+
+      <p className={cn(compact ? "mt-3" : "mt-5", examplesSectionTitleClass(compact))}>
+        Les cours
+      </p>
       {matchedExamples.length === 0 ? (
         <p className={compact ? "mt-2 text-xs text-black/55" : "mt-3 text-base text-black/55"}>
-          Ces crédits couvrent aussi la pratique libre. Aucun cours listé ne
-          tient dans ce nombre pour le moment.
+          Aucun cours listé ne tient dans ce nombre pour le moment.
         </p>
       ) : (
-        <ul className={compact ? "mt-3 grid gap-2 sm:grid-cols-3" : "mt-5 grid gap-4 sm:grid-cols-3"}>
+        <ul className={compact ? "mt-2 grid gap-2 sm:grid-cols-3" : "mt-4 grid gap-4 sm:grid-cols-3"}>
           {matchedExamples.map((example) => (
             <li
               key={example.activityId}
@@ -505,21 +535,35 @@ function CreditExamples({
         </ul>
       )}
       {selectedCredits > 0 && practiceRates.length > 0 ? (
-        <div className={compact ? "mt-3 grid gap-2 sm:grid-cols-2" : "mt-4 grid gap-3 sm:grid-cols-2"}>
+        <div className={compact ? "mt-4" : "mt-6"}>
+          <p className={examplesSectionTitleClass(compact)}>En pratique libre</p>
+          <div className={compact ? "mt-2 grid gap-2 sm:grid-cols-2" : "mt-4 grid gap-3 sm:grid-cols-2"}>
           {(
             [
-              ["autonomie", "Autonomie"],
-              ["autonomie_encadree", "Autonomie encadrée"],
+              ["autonomie", "– Autonomie"],
+              ["autonomie_encadree", "– Autonomie encadrée"],
             ] as const
           ).map(([type, label]) => {
             const rates = practiceRates.filter((rate) => rate.type === type);
             if (rates.length === 0) return null;
             return (
               <div key={type}>
-                <p className={compact ? "text-xs font-medium text-black/70" : "text-sm font-medium text-black/75"}>
+                <p
+                  className={
+                    compact
+                      ? "text-sm font-semibold text-black/85"
+                      : "text-lg font-semibold text-black/90"
+                  }
+                >
                   {label}
                 </p>
-                <ul className={compact ? "mt-0.5 space-y-0.5 text-xs text-black/55" : "mt-1 space-y-0.5 text-sm text-black/60"}>
+                <ul
+                  className={
+                    compact
+                      ? "mt-1 space-y-1 text-sm text-black/60"
+                      : "mt-1.5 space-y-1 text-lg font-medium text-black/80"
+                  }
+                >
                   {rates.map((rate) => {
                     const hours = practiceHoursLabel(
                       selectedCredits,
@@ -529,7 +573,7 @@ function CreditExamples({
                       <li key={rate.id}>
                         {rate.name.replace(/ en autonomie encadrée$/i, "").replace(/ en autonomie$/i, "")}
                         {hours ? ` · ${hours}` : ""}
-                        <span className="text-black/40">
+                        <span className={compact ? "text-black/45" : "font-normal text-black/50"}>
                           {" "}
                           ({rate.creditsPerHour} cr/h)
                         </span>
@@ -540,6 +584,7 @@ function CreditExamples({
               </div>
             );
           })}
+          </div>
         </div>
       ) : null}
     </div>

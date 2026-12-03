@@ -46,6 +46,23 @@ function SameDayBadge() {
   );
 }
 
+function ReservedMachinesBadges({ labels }: { labels: string[] }) {
+  if (labels.length === 0) return null;
+
+  return (
+    <span className="inline-flex flex-wrap gap-1">
+      {labels.map((label) => (
+        <span
+          key={label}
+          className="inline-flex shrink-0 items-center rounded-md border border-amber-500/35 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-950"
+        >
+          {label}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 export function AdminTodayTab() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -244,6 +261,7 @@ export function AdminTodayTab() {
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="truncate font-medium">{visitor.name}</p>
+                    <ReservedMachinesBadges labels={visitor.reservedMachineLabels} />
                     {visitor.isSameDayBooking ? <SameDayBadge /> : null}
                   </div>
                   <p className="truncate text-xs text-muted-foreground">
@@ -341,6 +359,7 @@ export function AdminTodayTab() {
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="truncate font-medium">{user.name}</p>
+                    <ReservedMachinesBadges labels={user.reservedMachineLabels} />
                     {user.isSameDayBooking ? <SameDayBadge /> : null}
                   </div>
                   {user.email ? (

@@ -58,7 +58,11 @@ type Activity = {
 };
 
 const DISCOVERY_PACK_ACTIVITY_TYPE = "pack_decouverte";
-const DISCOVERY_PACK_DISCIPLINE_ORDER = ["couture", "menuiserie"] as const;
+const DISCOVERY_PACK_DISCIPLINE_ORDER = [
+  "couture",
+  "menuiserie",
+  "ceramique",
+] as const;
 const MANUAL_WEEKDAY_LABELS = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"] as const;
 const PRACTICE_ACTIVITY_TYPES = new Set([
   "autonomie",

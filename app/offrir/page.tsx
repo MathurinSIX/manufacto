@@ -18,6 +18,7 @@ async function OffrirCreditsSection() {
       (product) =>
         product.kind === "credit_pack" &&
         product.id !== "credits-2" &&
+        product.id !== "credits-12" &&
         product.credits !== 2,
     )
     .map((product) => ({

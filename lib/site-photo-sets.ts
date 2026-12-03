@@ -67,7 +67,7 @@ export const INSTAGRAM_SHOTS = [
 export const COURS_HERO_PHOTO = HOME_HERO_PHOTOS[1];
 
 export const OFFER_HERO_PHOTO =
-  "/assets/photos-new/site/15_Photo_en_bas_verticale_.jpg";
+  "/assets/photos-new/site/offrir-hero.jpg";
 
 export const CONTACT_PHOTO = "/assets/photos-new/lieu/01_20260526_185531.jpg";
 
