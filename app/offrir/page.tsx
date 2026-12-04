@@ -49,11 +49,11 @@ function OffrirPageBody() {
         lead={
           <>
             <p>
-              Une carte cadeau en crédits&nbsp;: la personne choisit ensuite ses
-              cours ou ses créneaux de pratique libre, selon le nombre de
-              crédits offerts.
+              Offrez une carte cadeau&nbsp;; la personne à qui vous l&apos;offrez
+              pourra ensuite choisir un/des cours ou des créneaux de pratique
+              libre, selon le montant offert.
             </p>
-            <p>Les crédits sont valables un an.</p>
+            <p>Les cartes cadeaux sont valables un an.</p>
           </>
         }
         image={OFFER_HERO_PHOTO}
