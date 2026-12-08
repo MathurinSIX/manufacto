@@ -17,7 +17,10 @@ import {
   type CourseDiscipline,
 } from "@/lib/course-disciplines";
 import { getCalendarMonthKey } from "@/lib/paris-calendar";
-import { machinesForDiscipline } from "@/lib/workshop-machines";
+import {
+  isPotterWheelUnavailable,
+  machinesForDiscipline,
+} from "@/lib/workshop-machines";
 import { cn } from "@/lib/utils";
 import {
   CalendarDays,
@@ -469,6 +472,15 @@ function PracticeAvailabilityCalendar({
                         return null;
                       }
                       const labels = machinesForDiscipline(session.discipline)
+                        .filter(
+                          (machine) =>
+                            !isPotterWheelUnavailable({
+                              activityType: session.activityType,
+                              machineId: machine.id,
+                              rangeStart: new Date(session.start_ts),
+                              rangeEnd: new Date(session.end_ts),
+                            }),
+                        )
                         .map((machine) => machine.label)
                         .join(", ");
                       return labels ? (

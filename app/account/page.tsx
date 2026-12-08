@@ -21,7 +21,10 @@ import { CancelSubscriptionButton } from "@/components/cancel-subscription-butto
 import { CourseCalendarPanel } from "@/components/course-calendar-panel";
 import { CoursePageTabs } from "@/components/course-page-tabs";
 import { AccountMainTabs } from "@/components/account-main-tabs";
-import { AccountPratiquePanel } from "@/components/account-pratique-panel";
+import {
+  AccountPratiquePanel,
+  dedupePracticeActivities,
+} from "@/components/account-pratique-panel";
 import { AccountPersonalInfo } from "@/components/account-personal-info";
 import { HouseholdMembersEditor } from "@/components/household-members-editor";
 import { loadAccountShare } from "@/lib/account-share";
@@ -438,7 +441,22 @@ async function AccountContent() {
     );
   }
 
-  const quickPracticeItems = (practiceActivities ?? []) as QuickReservationActivity[];
+  const practiceItems = (practiceActivities ?? []) as QuickReservationActivity[];
+  const practiceActivityIds = practiceItems.map((activity) => activity.id);
+  const { data: upcomingPracticeSessions } = practiceActivityIds.length
+    ? await supabase
+        .from("session")
+        .select("activity_id")
+        .in("activity_id", practiceActivityIds)
+        .gte("end_ts", new Date().toISOString())
+    : { data: [] as { activity_id: string }[] };
+  const bookablePracticeActivityIds = new Set(
+    (upcomingPracticeSessions ?? []).map((session) => session.activity_id),
+  );
+  const quickPracticeItems = dedupePracticeActivities(
+    practiceItems,
+    bookablePracticeActivityIds,
+  );
 
   // Calculate total credits
   const totalCredits =

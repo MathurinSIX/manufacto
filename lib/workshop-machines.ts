@@ -1,3 +1,5 @@
+import { getParisWeekdayIndex } from "@/lib/paris-time";
+
 export const WORKSHOP_MACHINE_IDS = [
   "tour-potier",
   "tour-bois",
@@ -21,6 +23,43 @@ export const WORKSHOP_MACHINES: WorkshopMachine[] = [
 ];
 
 const MACHINE_ID_SET = new Set<string>(WORKSHOP_MACHINE_IDS);
+const POTTER_WHEEL_ID = "tour-potier";
+/** Thursday and Friday, Monday = 0. */
+const POTTER_WHEEL_CLOSED_WEEKDAYS = new Set([3, 4]);
+
+function rangeIncludesParisWeekday(
+  start: Date,
+  end: Date,
+  weekdays: ReadonlySet<number>,
+) {
+  const hourMs = 60 * 60 * 1000;
+  if (!(end.getTime() > start.getTime())) return false;
+  for (let timestamp = start.getTime(); timestamp < end.getTime(); timestamp += hourMs) {
+    if (weekdays.has(getParisWeekdayIndex(new Date(timestamp)))) {
+      return true;
+    }
+  }
+  return weekdays.has(getParisWeekdayIndex(new Date(end.getTime() - 1)));
+}
+
+/**
+ * The potter's wheel stays bookable in full autonomy. In supervised ceramics
+ * it is closed on Thursday and Friday.
+ */
+export function isPotterWheelUnavailable(input: {
+  activityType: string | null | undefined;
+  machineId: string;
+  rangeStart: Date;
+  rangeEnd: Date;
+}) {
+  if (input.machineId !== POTTER_WHEEL_ID) return false;
+  if (input.activityType !== "autonomie_encadree") return false;
+  return rangeIncludesParisWeekday(
+    input.rangeStart,
+    input.rangeEnd,
+    POTTER_WHEEL_CLOSED_WEEKDAYS,
+  );
+}
 
 export function isWorkshopMachineId(value: string): value is WorkshopMachineId {
   return MACHINE_ID_SET.has(value);

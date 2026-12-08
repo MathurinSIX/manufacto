@@ -47,6 +47,8 @@ type UseAdminManualSessionCreateOptions = {
   allowManualRepeat?: boolean;
   isPracticeMode?: boolean;
   defaultActivityId?: string;
+  defaultDurationMinutes?: number;
+  defaultMaxRegistrations?: string;
   onCreated?: () => void;
 };
 
@@ -56,6 +58,8 @@ export function useAdminManualSessionCreate({
   allowManualRepeat = false,
   isPracticeMode = false,
   defaultActivityId,
+  defaultDurationMinutes = 60,
+  defaultMaxRegistrations = "",
   onCreated,
 }: UseAdminManualSessionCreateOptions) {
   const [manualActivityId, setManualActivityId] = useState(defaultActivityId ?? "");
@@ -193,9 +197,12 @@ export function useAdminManualSessionCreate({
           : [...previous, selection.dayIndex].sort(),
       );
 
-      if (!manualActivityId && defaultActivityId) {
+      if (defaultActivityId) {
         setManualActivityId(defaultActivityId);
       }
+      setManualMaxRegistrations((current) =>
+        current.trim() === "" ? defaultMaxRegistrations : current,
+      );
 
       if (allowManualRepeat && !repeatInterval) {
         setRepeatInterval("60");
@@ -203,7 +210,7 @@ export function useAdminManualSessionCreate({
 
       setManualModalOpen(true);
     },
-    [allowManualRepeat, defaultActivityId, manualActivityId, repeatInterval],
+    [allowManualRepeat, defaultActivityId, defaultMaxRegistrations, repeatInterval],
   );
 
   const openManualCreate = useCallback(
@@ -212,12 +219,15 @@ export function useAdminManualSessionCreate({
         ? initialDate
         : formatParisDate(new Date());
       const dayIndex = getParisWeekdayIndex(parseParisDateTime(dateKey, "12:00"));
+      const durationMinutes = defaultDurationMinutes > 0 ? defaultDurationMinutes : 60;
       const startTime = "10:00";
-      const endTime = "11:00";
+      const endTotalMinutes = 10 * 60 + durationMinutes;
+      const endTime = `${String(Math.floor(endTotalMinutes / 60) % 24).padStart(2, "0")}:${String(endTotalMinutes % 60).padStart(2, "0")}`;
 
       setError(null);
       setManualStartTime(startTime);
-      setManualDuration("60");
+      setManualDuration(String(durationMinutes));
+      setManualMaxRegistrations(defaultMaxRegistrations);
       setSelectedDays([dayIndex]);
       setSlotSelection({
         dayIndex,
@@ -226,7 +236,7 @@ export function useAdminManualSessionCreate({
         endTime,
       });
 
-      if (!manualActivityId && defaultActivityId) {
+      if (defaultActivityId) {
         setManualActivityId(defaultActivityId);
       }
 
@@ -236,7 +246,7 @@ export function useAdminManualSessionCreate({
 
       setManualModalOpen(true);
     },
-    [allowManualRepeat, defaultActivityId, manualActivityId, repeatInterval],
+    [allowManualRepeat, defaultActivityId, defaultDurationMinutes, defaultMaxRegistrations, repeatInterval],
   );
 
   const handleManualDateChange = useCallback((dateKey: string) => {

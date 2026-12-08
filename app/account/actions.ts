@@ -73,6 +73,7 @@ import {
 } from "@/lib/practice-reservation";
 import { inferPracticeDiscipline } from "@/lib/course-disciplines";
 import {
+  isPotterWheelUnavailable,
   isWorkshopMachineId,
   machinesForDiscipline,
 } from "@/lib/workshop-machines";
@@ -855,6 +856,12 @@ export async function registerForPracticeReservation(
   const requestedMachines = Array.from(
     new Set(machinesInput.map((machine) => machine.trim()).filter(Boolean)),
   );
+  if (requestedMachines.length > 1) {
+    return {
+      error: "Vous ne pouvez réserver qu'une seule machine sur un même créneau.",
+      registrationIds: [],
+    };
+  }
   const practiceDiscipline = inferPracticeDiscipline(
     firstActivity.name ?? "",
     firstActivity.discipline,
@@ -879,6 +886,24 @@ export async function registerForPracticeReservation(
   ) {
     return {
       error: "Une des machines choisies n'est pas disponible pour cet atelier.",
+      registrationIds: [],
+    };
+  }
+  if (
+    requestedMachines.some((machine) =>
+      sortedBlocks.some((block) =>
+        isPotterWheelUnavailable({
+          activityType: firstActivity.type,
+          machineId: machine,
+          rangeStart: block.start,
+          rangeEnd: block.end,
+        }),
+      ),
+    )
+  ) {
+    return {
+      error:
+        "Le tour de potier n'est pas réservable le jeudi et le vendredi en autonomie encadrée.",
       registrationIds: [],
     };
   }

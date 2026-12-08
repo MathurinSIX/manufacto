@@ -121,6 +121,33 @@ function rateLabel(activity: PracticeActivityItem) {
   return `${credits} crédit${credits === 1 ? "" : "s"} / h`;
 }
 
+/** One card per discipline and offer type. Prefer the activity that still has slots. */
+export function dedupePracticeActivities(
+  activities: PracticeActivityItem[],
+  bookableActivityIds?: ReadonlySet<string>,
+) {
+  const best = new Map<string, PracticeActivityItem>();
+
+  for (const activity of activities) {
+    const discipline = inferPracticeDiscipline(activity.name) ?? "autre";
+    const key = `${discipline}:${activity.type ?? ""}`;
+    const current = best.get(key);
+    if (!current) {
+      best.set(key, activity);
+      continue;
+    }
+    if (!bookableActivityIds) continue;
+    if (
+      bookableActivityIds.has(activity.id) &&
+      !bookableActivityIds.has(current.id)
+    ) {
+      best.set(key, activity);
+    }
+  }
+
+  return [...best.values()];
+}
+
 function groupByDiscipline(activities: PracticeActivityItem[]) {
   const groups: Record<
     "menuiserie" | "couture" | "ceramique",
