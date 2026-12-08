@@ -8,6 +8,7 @@ import { P } from "@/components/mockups/shared";
 import {
   COURSE_DISCIPLINE_COLORS,
   COURSE_DISCIPLINE_OPTIONS,
+  coursUniverseLabelForDiscipline,
   type CourseDiscipline,
 } from "@/lib/course-disciplines";
 import { getCalendarMonthKey } from "@/lib/paris-calendar";
@@ -55,14 +56,6 @@ const timeFormatter = new Intl.DateTimeFormat("fr-FR", {
   timeZone: PARIS_TIMEZONE,
 });
 
-const DISCIPLINE_LABEL: Record<CourseDiscipline, string> = {
-  menuiserie: "Menuiserie",
-  couture: "Couture",
-  electronique: "Électronique",
-  ceramique: "Céramique",
-  autre: "Autre",
-};
-
 export type SessionsByDate = Record<string, CalendarSessionItem[]>;
 
 const startOfMonthUTC = (date: Date) =>
@@ -94,7 +87,7 @@ function stripName(name: string, discipline: CourseDiscipline | null) {
   const prefixes = [
     `${discipline}/`,
     `${discipline} /`,
-    `${DISCIPLINE_LABEL[discipline].toLowerCase()}/`,
+    `${coursUniverseLabelForDiscipline(discipline).toLowerCase()}/`,
   ];
   for (const prefix of prefixes) {
     if (lower.startsWith(prefix)) return trimmed.slice(prefix.length).trim() || trimmed;
@@ -215,7 +208,7 @@ function DisciplineChip({
       )}
       style={{ color: palette.fg, backgroundColor: palette.tint }}
     >
-      {DISCIPLINE_LABEL[discipline]}
+      {coursUniverseLabelForDiscipline(discipline)}
     </Tag>
   );
 }
@@ -543,7 +536,7 @@ export function CalendarPointsMock({
                   backgroundColor: dimmed ? "#c4c4c4" : palette.fg,
                 }}
               />
-              {opt.label}
+              {coursUniverseLabelForDiscipline(opt.value)}
             </button>
           );
         })}
@@ -725,7 +718,7 @@ export function CalendarFiltersMock({
                   : undefined
               }
             >
-              {opt.label}
+              {coursUniverseLabelForDiscipline(opt.value)}
             </button>
           );
         })}

@@ -1,16 +1,9 @@
 import { cn } from "@/lib/utils";
 import {
   COURSE_DISCIPLINE_COLORS,
+  coursUniverseLabelForDiscipline,
   type CourseDiscipline,
 } from "@/lib/course-disciplines";
-
-const DISCIPLINE_LABEL: Record<CourseDiscipline, string> = {
-  menuiserie: "Menuiserie",
-  couture: "Couture",
-  electronique: "Électronique",
-  ceramique: "Céramique",
-  autre: "Autre",
-};
 
 export function DisciplineLegend({
   compact = false,
@@ -39,7 +32,7 @@ export function DisciplineLegend({
               className="inline-block h-2.5 w-2.5 rounded-full"
               style={{ backgroundColor: palette.fg }}
             />
-            {DISCIPLINE_LABEL[discipline]}
+            {coursUniverseLabelForDiscipline(discipline)}
           </span>
         ))}
     </div>

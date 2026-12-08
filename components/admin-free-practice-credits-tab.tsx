@@ -3,7 +3,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2 } from "lucide-react";
 
-import { getAllActivities, updateActivityCredits } from "@/app/admin/actions";
+import {
+  getAllActivitiesWithSessions,
+  updateActivityCredits,
+} from "@/app/admin/actions";
+import { dedupePracticeActivitiesByName } from "@/lib/admin-practice-activities";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -38,15 +42,23 @@ export function AdminFreePracticeCreditsTab({
     setLoading(true);
     setError(null);
     try {
-      const result = await getAllActivities();
+      const result = await getAllActivitiesWithSessions();
       if (result.error) {
         setError(result.error);
         return;
       }
 
-      const filtered = (result.activities as Activity[]).filter((activity) =>
-        activityTypes.includes(activity.type),
-      );
+      const filtered = dedupePracticeActivitiesByName(
+        result.activities.filter((activity) =>
+          activity.type ? activityTypes.includes(activity.type) : false,
+        ),
+      ).map((activity) => ({
+        id: activity.id,
+        name: activity.name,
+        nb_credits: activity.nb_credits,
+        type: activity.type ?? "",
+        discipline: activity.discipline,
+      }));
       setActivities(filtered);
       setCreditDrafts(
         Object.fromEntries(

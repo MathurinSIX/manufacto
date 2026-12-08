@@ -44,6 +44,29 @@ const COURSE_DISCIPLINE_LABELS = new Map<string, string>(
   COURSE_DISCIPLINE_OPTIONS.map((option) => [option.value, option.label]),
 );
 
+/** Public label on `/cours` (slug `couture` stays in the database). */
+export function formatCoursUniverseLabel(
+  value: string | null | undefined,
+): string | null {
+  const normalized = normalizeDisciplineSlug(value);
+  if (normalized === "couture") {
+    return "Textile";
+  }
+  return formatCourseDiscipline(value);
+}
+
+export function coursUniverseLabelForDiscipline(
+  discipline: CourseDiscipline,
+): string {
+  if (discipline === "couture") {
+    return "Textile";
+  }
+  return (
+    COURSE_DISCIPLINE_LABELS.get(discipline) ??
+    discipline.charAt(0).toUpperCase() + discipline.slice(1)
+  );
+}
+
 export function isCourseDiscipline(value: string): value is CourseDiscipline {
   return COURSE_DISCIPLINE_VALUES.includes(value as CourseDiscipline);
 }

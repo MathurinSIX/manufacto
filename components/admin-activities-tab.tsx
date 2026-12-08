@@ -16,6 +16,7 @@ import {
   getAllActivitiesWithSessions,
   addUserToSession,
   removeUserFromSession,
+  clearRegistrationReservedMachines,
   moveRegistrationToSession,
   getAllUsers,
   updateSession,
@@ -60,6 +61,7 @@ import {
   getPracticeCapacitySummary,
   type PracticeReservationSlot,
 } from "@/lib/practice-capacity";
+import { dedupePracticeActivitiesByName } from "@/lib/admin-practice-activities";
 
 const PRACTICE_ACTIVITY_FILTER_ALL = "__all__";
 
@@ -104,9 +106,26 @@ type RegisteredUser = {
   name: string;
   reservedStartTs?: string | null;
   reservedEndTs?: string | null;
+  reservedMachineLabels?: string[];
   participantCount?: number;
   companionFirstNames?: string[];
 };
+
+function ReservedMachineLabels({ labels }: { labels: string[] }) {
+  if (labels.length === 0) return null;
+  return (
+    <span className="inline-flex flex-wrap gap-1">
+      {labels.map((label) => (
+        <span
+          key={label}
+          className="inline-flex shrink-0 items-center rounded-md border border-amber-500/35 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-950"
+        >
+          {label}
+        </span>
+      ))}
+    </span>
+  );
+}
 
 type PublicRegisteredUser = {
   id: string;
@@ -487,6 +506,8 @@ export function AdminActivitiesTab({
     () => new Set(),
   );
   const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [clearingMachineRegistrationId, setClearingMachineRegistrationId] =
+    useState<string | null>(null);
   const [weekOffset, setWeekOffset] = useState(() => {
     const fromUrl = searchParams.get("weekOffset");
     if (fromUrl !== null && fromUrl.trim() !== "") {
@@ -663,7 +684,14 @@ export function AdminActivitiesTab({
             ? activity.type ? activityTypes.includes(activity.type) : false
             : true;
         });
-        setActivities(filteredActivities);
+        const practiceTab = activityTypes?.some((type) =>
+          PRACTICE_ACTIVITY_TYPES.has(type),
+        );
+        setActivities(
+          practiceTab
+            ? dedupePracticeActivitiesByName(filteredActivities)
+            : filteredActivities,
+        );
       }
 
       if (usersResult.users) {
@@ -834,17 +862,11 @@ export function AdminActivitiesTab({
         updatedSession = weekSessions?.find(s => s.id === selectedSession.id);
       }
       
-      const updatedCount =
-        (updatedSession?.registeredUsers.length || 0) +
-        (updatedSession?.publicRegisteredUsers?.length || 0);
-      const selectedCount =
-        selectedSession.registeredUsers.length +
-        (selectedSession.publicRegisteredUsers?.length || 0);
-      if (updatedSession && updatedCount !== selectedCount) {
+      if (updatedSession) {
         setSelectedSession(updatedSession);
       }
     }
-  }, [activities, selectedSession, usersDialogOpen, sessionsForDate, sessionsForWeek]);
+  }, [activities, usersDialogOpen, selectedSession?.id, sessionsForDate, sessionsForWeek]);
 
   // Group sessions by hour for calendar view
   const sessionsByHour = useMemo(() => {
@@ -1107,6 +1129,31 @@ export function AdminActivitiesTab({
       setError(err instanceof Error ? err.message : "Une erreur s'est produite");
     } finally {
       setBulkDeleting(false);
+    }
+  };
+
+  const handleClearReservedMachines = async (registrationId: string) => {
+    if (
+      !confirm(
+        "Supprimer la réservation de machine pour cette inscription ? Le créneau horaire reste réservé.",
+      )
+    ) {
+      return;
+    }
+
+    setClearingMachineRegistrationId(registrationId);
+    setError(null);
+    try {
+      const result = await clearRegistrationReservedMachines(registrationId);
+      if (result.error) {
+        setError(result.error);
+      } else {
+        await loadData();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Une erreur s'est produite");
+    } finally {
+      setClearingMachineRegistrationId(null);
     }
   };
 
@@ -1902,6 +1949,34 @@ export function AdminActivitiesTab({
                           ? ` · avec ${user.companionFirstNames.join(", ")}`
                           : ""}
                       </p>
+                    ) : null}
+                    {isPracticeView ? (
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        {(user.reservedMachineLabels?.length ?? 0) > 0 ? (
+                          <>
+                            <ReservedMachineLabels labels={user.reservedMachineLabels ?? []} />
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-7 text-xs text-destructive hover:text-destructive"
+                              disabled={clearingMachineRegistrationId === user.registrationId}
+                              onClick={() =>
+                                void handleClearReservedMachines(user.registrationId)
+                              }
+                            >
+                              {clearingMachineRegistrationId === user.registrationId ? (
+                                <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                              ) : null}
+                              Supprimer machine
+                            </Button>
+                          </>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">
+                            Pas de machine réservée
+                          </span>
+                        )}
+                      </div>
                     ) : null}
                     </div>
                     <div className="flex items-center gap-1">

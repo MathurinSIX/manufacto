@@ -46,6 +46,7 @@ type User = {
   };
   created_at: string;
   credits?: number;
+  lastVisitAt?: string | null;
 };
 
 function normalizeSearchValue(value: string) {
@@ -341,7 +342,7 @@ export function AdminUsersTab() {
                 <th className="text-left p-4 font-medium">Email</th>
                 <th className="text-left p-4 font-medium">Nom</th>
                 <th className="text-left p-4 font-medium">Crédits</th>
-                <th className="text-left p-4 font-medium">Rôle</th>
+                <th className="text-left p-4 font-medium">Dernière visite</th>
                 <th className="text-left p-4 font-medium">Date de création</th>
                 <th className="text-right p-4 font-medium">Actions</th>
               </tr>
@@ -372,15 +373,10 @@ export function AdminUsersTab() {
                       <td className="p-4 font-medium">
                         {Math.round(user.credits || 0)}
                       </td>
-                      <td className="p-4">
-                        {isAdmin ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-primary/10 text-primary text-sm font-medium">
-                            <Shield className="h-3 w-3" />
-                            Admin
-                          </span>
-                        ) : (
-                          <span className="text-muted-foreground text-sm">Utilisateur</span>
-                        )}
+                      <td className="p-4 text-muted-foreground">
+                        {user.lastVisitAt
+                          ? dateFormatter.format(new Date(user.lastVisitAt))
+                          : "—"}
                       </td>
                       <td className="p-4">
                         {dateFormatter.format(new Date(user.created_at))}

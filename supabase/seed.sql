@@ -210,17 +210,17 @@ BEGIN
     INSERT INTO session (activity_id, start_ts, end_ts, max_registrations) VALUES
       (electronique_autonomie_id, (session_date + INTERVAL '19 hours')::TIMESTAMPTZ, (session_date + INTERVAL '21 hours')::TIMESTAMPTZ, NULL);
 
-    -- Atelier mercredi: 1 session x 3h = 3h (14h-17h) - Different atelier each week
-    IF week_offset = 0 THEN
+    -- Atelier mercredi (skipped locally until course catalogue is synced from prod)
+    IF week_offset = 0 AND atelier_mercredi_semaine1_id IS NOT NULL THEN
       INSERT INTO session (activity_id, start_ts, end_ts, max_registrations) VALUES
         (atelier_mercredi_semaine1_id, (session_date + INTERVAL '14 hours')::TIMESTAMPTZ, (session_date + INTERVAL '17 hours')::TIMESTAMPTZ, NULL);
-    ELSIF week_offset = 1 THEN
+    ELSIF week_offset = 1 AND atelier_mercredi_semaine2_id IS NOT NULL THEN
       INSERT INTO session (activity_id, start_ts, end_ts, max_registrations) VALUES
         (atelier_mercredi_semaine2_id, (session_date + INTERVAL '14 hours')::TIMESTAMPTZ, (session_date + INTERVAL '17 hours')::TIMESTAMPTZ, NULL);
-    ELSIF week_offset = 2 THEN
+    ELSIF week_offset = 2 AND atelier_mercredi_semaine3_id IS NOT NULL THEN
       INSERT INTO session (activity_id, start_ts, end_ts, max_registrations) VALUES
         (atelier_mercredi_semaine3_id, (session_date + INTERVAL '14 hours')::TIMESTAMPTZ, (session_date + INTERVAL '17 hours')::TIMESTAMPTZ, NULL);
-    ELSIF week_offset = 3 THEN
+    ELSIF week_offset = 3 AND atelier_mercredi_semaine4_id IS NOT NULL THEN
       INSERT INTO session (activity_id, start_ts, end_ts, max_registrations) VALUES
         (atelier_mercredi_semaine4_id, (session_date + INTERVAL '14 hours')::TIMESTAMPTZ, (session_date + INTERVAL '17 hours')::TIMESTAMPTZ, NULL);
     END IF;
@@ -254,17 +254,16 @@ BEGIN
       (ceramique_autonomie_id, (session_date + INTERVAL '15 hours')::TIMESTAMPTZ, (session_date + INTERVAL '17 hours')::TIMESTAMPTZ, NULL),
       (ceramique_autonomie_id, (session_date + INTERVAL '17 hours')::TIMESTAMPTZ, (session_date + INTERVAL '19 hours')::TIMESTAMPTZ, NULL);
 
-    -- Atelier jeudi: 1 session x 3h = 3h (18h-21h) - Different atelier each week
-    IF week_offset = 0 THEN
+    IF week_offset = 0 AND atelier_jeudi_semaine1_id IS NOT NULL THEN
       INSERT INTO session (activity_id, start_ts, end_ts, max_registrations) VALUES
         (atelier_jeudi_semaine1_id, (session_date + INTERVAL '18 hours')::TIMESTAMPTZ, (session_date + INTERVAL '21 hours')::TIMESTAMPTZ, NULL);
-    ELSIF week_offset = 1 THEN
+    ELSIF week_offset = 1 AND atelier_jeudi_semaine2_id IS NOT NULL THEN
       INSERT INTO session (activity_id, start_ts, end_ts, max_registrations) VALUES
         (atelier_jeudi_semaine2_id, (session_date + INTERVAL '18 hours')::TIMESTAMPTZ, (session_date + INTERVAL '21 hours')::TIMESTAMPTZ, NULL);
-    ELSIF week_offset = 2 THEN
+    ELSIF week_offset = 2 AND atelier_jeudi_semaine3_id IS NOT NULL THEN
       INSERT INTO session (activity_id, start_ts, end_ts, max_registrations) VALUES
         (atelier_jeudi_semaine3_id, (session_date + INTERVAL '18 hours')::TIMESTAMPTZ, (session_date + INTERVAL '21 hours')::TIMESTAMPTZ, NULL);
-    ELSIF week_offset = 3 THEN
+    ELSIF week_offset = 3 AND atelier_jeudi_semaine4_id IS NOT NULL THEN
       INSERT INTO session (activity_id, start_ts, end_ts, max_registrations) VALUES
         (atelier_jeudi_semaine4_id, (session_date + INTERVAL '18 hours')::TIMESTAMPTZ, (session_date + INTERVAL '21 hours')::TIMESTAMPTZ, NULL);
     END IF;
@@ -319,13 +318,10 @@ BEGIN
     INSERT INTO session (activity_id, start_ts, end_ts, max_registrations) VALUES
       (electronique_autonomie_id, (session_date + INTERVAL '14 hours')::TIMESTAMPTZ, (session_date + INTERVAL '16 hours')::TIMESTAMPTZ, NULL);
 
-    -- Atelier samedi: Week 1-3 = Repair Café (3h), Week 4 = Initiation au patronage (3h)
-    IF week_offset < 3 THEN
-      -- Repair Café: 1 session x 3h = 3h (10h-13h)
+    IF week_offset < 3 AND repair_cafe_id IS NOT NULL THEN
       INSERT INTO session (activity_id, start_ts, end_ts, max_registrations) VALUES
         (repair_cafe_id, (session_date + INTERVAL '10 hours')::TIMESTAMPTZ, (session_date + INTERVAL '13 hours')::TIMESTAMPTZ, NULL);
-    ELSIF week_offset = 3 THEN
-      -- Atelier samedi semaine 4: Initiation au patronage
+    ELSIF week_offset = 3 AND atelier_samedi_semaine4_id IS NOT NULL THEN
       INSERT INTO session (activity_id, start_ts, end_ts, max_registrations) VALUES
         (atelier_samedi_semaine4_id, (session_date + INTERVAL '10 hours')::TIMESTAMPTZ, (session_date + INTERVAL '13 hours')::TIMESTAMPTZ, NULL);
     END IF;

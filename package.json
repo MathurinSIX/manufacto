@@ -6,8 +6,12 @@
     "start": "next start",
     "lint": "eslint .",
     "sync:courses-local": "node scripts/sync-prod-courses-local.mjs",
+    "sync:activities-local": "node scripts/sync-prod-activities-local.mjs",
     "sync:sessions-local": "node scripts/sync-prod-sessions-local.mjs",
-    "sync:prod-local": "node scripts/sync-prod-courses-local.mjs && node scripts/sync-prod-sessions-local.mjs"
+    "sync:bookings-local": "node scripts/sync-prod-bookings-local.mjs",
+    "sync:user-local": "node scripts/sync-prod-user-local.mjs",
+    "cleanup:admin-duplicates-local": "node scripts/cleanup-local-admin-duplicates.mjs",
+    "sync:prod-local": "node scripts/sync-prod-courses-local.mjs && node scripts/sync-prod-activities-local.mjs && node scripts/sync-prod-sessions-local.mjs && node scripts/sync-prod-bookings-local.mjs && node scripts/cleanup-local-admin-duplicates.mjs"
   },
   "dependencies": {
     "@posthog/react": "^1.11.0",

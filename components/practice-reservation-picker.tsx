@@ -51,8 +51,8 @@ import {
 } from "@/lib/legal/client";
 import {
   isWorkshopMachineId,
-  machinesForDiscipline,
 } from "@/lib/workshop-machines";
+import { machinesReservableForPracticeSlot } from "@/lib/workshop-machine-availability";
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -635,14 +635,6 @@ export function PracticeReservationPicker({
     [selectedHourKeys, hourSlotOptions],
   );
 
-  const availableMachines = useMemo(
-    () =>
-      activityType === "autonomie" || activityType === "autonomie_encadree"
-        ? machinesForDiscipline(activityDiscipline)
-        : [],
-    [activityDiscipline, activityType],
-  );
-
   const selectionRange = useMemo(() => {
     if (!orderedSelectedSlots.length) return null;
     const start = orderedSelectedSlots[0].iso;
@@ -652,6 +644,19 @@ export function PracticeReservationPicker({
       end: new Date(new Date(last.iso).getTime() + HOUR_MS).toISOString(),
     };
   }, [orderedSelectedSlots]);
+
+  const availableMachines = useMemo(() => {
+    if (activityType !== "autonomie" && activityType !== "autonomie_encadree") {
+      return [];
+    }
+
+    return machinesReservableForPracticeSlot({
+      activityType,
+      discipline: activityDiscipline,
+      reservationStart: selectionRange?.start,
+      reservationEnd: selectionRange?.end,
+    });
+  }, [activityDiscipline, activityType, selectionRange]);
 
   useEffect(() => {
     if (!availableMachines.length || !selectionRange || !activityDiscipline) {

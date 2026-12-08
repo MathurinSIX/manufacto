@@ -27,6 +27,15 @@ const PROD_POOLER_HOST =
 const PROD_POOLER_PORT = process.env.PROD_SUPABASE_POOLER_PORT ?? "5432";
 
 const SESSION_UPSERT_BATCH = 100;
+const ID_CHUNK_SIZE = 80;
+
+function chunkArray(values, size) {
+  const chunks = [];
+  for (let offset = 0; offset < values.length; offset += size) {
+    chunks.push(values.slice(offset, offset + size));
+  }
+  return chunks;
+}
 
 function assertLocalSupabaseUrl(url) {
   if (!url?.includes("127.0.0.1") && !url?.includes("localhost")) {
@@ -51,8 +60,7 @@ const PROD_SESSIONS_SQL = `
       s.updated_at
     FROM session s
     INNER JOIN activity a ON a.id = s.activity_id
-    WHERE a.type = 'cours'
-      AND a.deleted_at IS NULL
+    WHERE a.deleted_at IS NULL
     ORDER BY s.start_ts
   ) t;
 `.trim();
@@ -163,31 +171,29 @@ async function main() {
 
   const prodSessions = await fetchProdCourseSessionsFromPostgres(dbPassword);
   if (prodSessions.length === 0) {
-    throw new Error("No course sessions returned from production.");
+    throw new Error("No sessions returned from production.");
   }
 
   const supabase = createClient(supabaseUrl, serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
-  const { data: localCourses, error: localCoursesError } = await supabase
+  const { data: localActivities, error: localActivitiesError } = await supabase
     .from("activity")
     .select("id")
-    .eq("type", "cours")
     .is("deleted_at", null);
-  if (localCoursesError) throw localCoursesError;
+  if (localActivitiesError) throw localActivitiesError;
 
-  const localCourseIds = new Set((localCourses ?? []).map((row) => row.id));
+  const localActivityIds = new Set((localActivities ?? []).map((row) => row.id));
   const sessions = prodSessions.filter((row) =>
-    localCourseIds.has(row.activity_id),
+    localActivityIds.has(row.activity_id),
   );
 
   const prodSessionIds = new Set(sessions.map((row) => row.id));
 
   const { data: localSessions, error: localSessionsError } = await supabase
     .from("session")
-    .select("id, activity:activity_id!inner(type, deleted_at)")
-    .eq("activity.type", "cours")
+    .select("id, activity:activity_id!inner(deleted_at)")
     .is("activity.deleted_at", null);
   if (localSessionsError) throw localSessionsError;
 
@@ -196,18 +202,19 @@ async function main() {
     .filter((id) => !prodSessionIds.has(id));
 
   if (staleSessionIds.length > 0) {
-    const { data: blocked } = await supabase
-      .from("registration")
-      .select("session_id")
-      .in("session_id", staleSessionIds);
-    const blockedIds = new Set((blocked ?? []).map((row) => row.session_id));
+    const blockedIds = new Set();
+    for (const chunk of chunkArray(staleSessionIds, ID_CHUNK_SIZE)) {
+      const { data: blocked, error: blockedError } = await supabase
+        .from("registration")
+        .select("session_id")
+        .in("session_id", chunk);
+      if (blockedError) throw blockedError;
+      for (const row of blocked ?? []) blockedIds.add(row.session_id);
+    }
     const deletable = staleSessionIds.filter((id) => !blockedIds.has(id));
 
-    if (deletable.length > 0) {
-      const { error: deleteError } = await supabase
-        .from("session")
-        .delete()
-        .in("id", deletable);
+    for (const chunk of chunkArray(deletable, ID_CHUNK_SIZE)) {
+      const { error: deleteError } = await supabase.from("session").delete().in("id", chunk);
       if (deleteError) throw deleteError;
     }
 
@@ -226,7 +233,7 @@ async function main() {
   ).length;
 
   console.log(
-    `Synced ${sessions.length} course sessions from production (${upcoming} upcoming).`,
+    `Synced ${sessions.length} sessions from production (${upcoming} upcoming).`,
   );
 }
 

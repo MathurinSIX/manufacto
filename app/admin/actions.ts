@@ -42,6 +42,8 @@ import {
 } from "@/lib/email/types";
 import { loadEmailTemplate } from "@/lib/email/load-email-template";
 import { resolveAccountUserId } from "@/lib/account-share";
+import { getParticipantCount } from "@/lib/participant-count";
+import { mirrorDiscoveryPackToEncadreeRegistration } from "@/lib/discovery-pack-mirror-encadree";
 import { formatReservedMachineLabels } from "@/lib/workshop-machines";
 const ASSET_IMAGE_EXTENSIONS = new Set([".jpg", ".jpeg", ".png", ".webp", ".gif"]);
 const ACTIVITY_IMAGE_MIME_TYPES = new Set([
@@ -235,6 +237,116 @@ async function applySharedAccountCreditBalances(
   for (const partner of partners) {
     if (!partner.partner_user_id) continue;
     balances[partner.partner_user_id] = balances[partner.owner_user_id] ?? 0;
+  }
+}
+
+type RegistrationVisitRow = {
+  id: string;
+  user_id: string;
+  reserved_start_ts: string | null;
+  session:
+    | { start_ts: string }
+    | { start_ts: string }[]
+    | null;
+};
+
+async function loadLastWorkshopVisitAtByUserId(
+  adminClient: ReturnType<typeof getAdminClient>,
+) {
+  const { data: registrations, error } = await fetchAllSupabaseRows<RegistrationVisitRow>(
+    async ({ from, to }) => {
+      const { data: page, error: pageError } = await adminClient
+        .from("registration")
+        .select("id, user_id, reserved_start_ts, session:session_id(start_ts)")
+        .order("id", { ascending: true })
+        .range(from, to);
+      return { data: page, error: pageError };
+    },
+  );
+
+  if (error) {
+    return { lastByUserId: {} as Record<string, string>, error };
+  }
+
+  const registrationIds = registrations.map((row) => row.id);
+  const statuses: Array<{
+    registration_id: string;
+    status: string;
+    created_at: string;
+  }> = [];
+
+  for (const idChunk of chunkValues(registrationIds, SUPABASE_IN_CHUNK_SIZE)) {
+    const { data: statusChunk, error: statusesError } = await adminClient
+      .from("registration_status")
+      .select("registration_id, status, created_at")
+      .in("registration_id", idChunk)
+      .order("created_at", { ascending: false });
+
+    if (statusesError) {
+      return { lastByUserId: {}, error: statusesError.message };
+    }
+
+    statuses.push(...(statusChunk ?? []));
+  }
+
+  const activeRegistrationIds = getActiveRegistrationIds(registrationIds, statuses);
+  const nowMs = Date.now();
+  const lastByUserId: Record<string, string> = {};
+
+  for (const registration of registrations) {
+    if (!registration.user_id || !activeRegistrationIds.has(registration.id)) {
+      continue;
+    }
+
+    const session = Array.isArray(registration.session)
+      ? registration.session[0]
+      : registration.session;
+    const visitTs = registration.reserved_start_ts ?? session?.start_ts;
+    if (!visitTs) continue;
+
+    const visitMs = new Date(visitTs).getTime();
+    if (!Number.isFinite(visitMs) || visitMs > nowMs) {
+      continue;
+    }
+
+    const previous = lastByUserId[registration.user_id];
+    if (!previous || visitTs > previous) {
+      lastByUserId[registration.user_id] = visitTs;
+    }
+  }
+
+  return { lastByUserId, error: null };
+}
+
+async function applySharedAccountLastVisits(
+  adminClient: ReturnType<typeof getAdminClient>,
+  lastByUserId: Record<string, string>,
+) {
+  const { data: partners, error } = await fetchAllSupabaseRows<{
+    owner_user_id: string;
+    partner_user_id: string | null;
+  }>(async ({ from, to }) => {
+    const { data, error: pageError } = await adminClient
+      .from("account_partner")
+      .select("owner_user_id, partner_user_id")
+      .eq("status", "active")
+      .not("partner_user_id", "is", null)
+      .order("owner_user_id", { ascending: true })
+      .range(from, to);
+    return { data, error: pageError };
+  });
+
+  if (error) {
+    console.error("Error fetching account partners for last visits:", error);
+    return;
+  }
+
+  for (const partner of partners) {
+    if (!partner.partner_user_id) continue;
+    const ownerLast = lastByUserId[partner.owner_user_id];
+    if (ownerLast) {
+      lastByUserId[partner.partner_user_id] = ownerLast;
+    }
   }
 }
 
@@ -636,11 +748,21 @@ export async function getAllUsers() {
   } else {
     await applySharedAccountCreditBalances(adminClient, creditsMap);
   }
+
+  const { lastByUserId, error: lastVisitError } =
+    await loadLastWorkshopVisitAtByUserId(adminClient);
+
+  if (lastVisitError) {
+    console.error("Error fetching last workshop visits:", lastVisitError);
+  } else {
+    await applySharedAccountLastVisits(adminClient, lastByUserId);
+  }
   
   // Add credits to each user
   const usersWithCredits = allUsers.map(user => ({
     ...user,
     credits: creditsMap[user.id] || 0,
+    lastVisitAt: lastByUserId[user.id] ?? null,
   }));
   
   return {
@@ -1063,6 +1185,7 @@ export async function getAllActivitiesWithSessions() {
     session_id: string | null;
     reserved_start_ts: string | null;
     reserved_end_ts: string | null;
+    reserved_machines?: string[] | null;
     participant_count?: number | null;
     companion_first_names?: string[] | null;
     participant_names?: string[] | null;
@@ -1074,7 +1197,7 @@ export async function getAllActivitiesWithSessions() {
   } = await fetchAllSupabaseRows<RegistrationRow>(async ({ from, to }) => {
     const { data, error } = await supabase
       .from("registration")
-      .select("id, user_id, session_id, reserved_start_ts, reserved_end_ts, participant_count, companion_first_names, participant_names")
+      .select("id, user_id, session_id, reserved_start_ts, reserved_end_ts, reserved_machines, participant_count, companion_first_names, participant_names")
       .range(from, to);
 
     return { data, error };
@@ -1228,6 +1351,7 @@ export async function getAllActivitiesWithSessions() {
             name: formatRegisteredUserName(user),
             reservedStartTs: reg.reserved_start_ts,
             reservedEndTs: reg.reserved_end_ts,
+            reservedMachineLabels: formatReservedMachineLabels(reg.reserved_machines),
             participantCount,
             companionFirstNames,
           };
@@ -1314,6 +1438,8 @@ export type TodayVisitor = {
   isSameDayBooking: boolean;
   source: "registration" | "public";
   reservedMachineLabels: string[];
+  /** Total people on the booking (booker + companions). Omitted when 1. */
+  participantCount?: number;
 };
 
 const TODAY_INCLUDED_ACTIVITY_TYPES = new Set([
@@ -1399,7 +1525,7 @@ export async function getTodayCoursesWithSubscriptions(dateKey?: string) {
   const { data: registrations, error: registrationsError } = await supabase
     .from("registration")
     .select(
-      "id, user_id, session_id, created_at, reserved_start_ts, reserved_end_ts, reserved_machines",
+      "id, user_id, session_id, created_at, reserved_start_ts, reserved_end_ts, reserved_machines, participant_count",
     )
     .in("session_id", sessionIds);
 
@@ -1442,7 +1568,7 @@ export async function getTodayCoursesWithSubscriptions(dateKey?: string) {
 
   const { data: publicSubscriptions, error: publicSubscriptionsError } = await supabase
     .from("public_session_subscription")
-    .select("id, session_id, name, phone, created_at")
+    .select("id, session_id, name, phone, created_at, participant_count")
     .in("session_id", sessionIds);
 
   if (publicSubscriptionsError) {
@@ -1516,6 +1642,7 @@ export async function getTodayCoursesWithSubscriptions(dateKey?: string) {
       const reservedMachineLabels = formatReservedMachineLabels(
         registration.reserved_machines,
       );
+      const participantCount = getParticipantCount(registration);
 
       visitors.push({
         name,
@@ -1527,6 +1654,7 @@ export async function getTodayCoursesWithSubscriptions(dateKey?: string) {
         isSameDayBooking,
         source: "registration",
         reservedMachineLabels,
+        ...(participantCount > 1 ? { participantCount } : {}),
       });
 
       return {
@@ -1543,6 +1671,8 @@ export async function getTodayCoursesWithSubscriptions(dateKey?: string) {
       const isSameDayBooking =
         formatParisDate(new Date(subscription.created_at)) === date;
 
+      const participantCount = getParticipantCount(subscription);
+
       visitors.push({
         name: subscription.name,
         phone: subscription.phone,
@@ -1553,6 +1683,7 @@ export async function getTodayCoursesWithSubscriptions(dateKey?: string) {
         isSameDayBooking,
         source: "public",
         reservedMachineLabels: [],
+        ...(participantCount > 1 ? { participantCount } : {}),
       });
 
       return {
@@ -1583,7 +1714,31 @@ export async function getTodayCoursesWithSubscriptions(dateKey?: string) {
 
   visitors.sort((left, right) => left.arrival.localeCompare(right.arrival));
 
-  return { error: null, sessions: todaySessions, visitors, date };
+  const dedupedVisitors = dedupeTodayVisitors(visitors);
+
+  return { error: null, sessions: todaySessions, visitors: dedupedVisitors, date };
+}
+
+function dedupeTodayVisitors(visitors: TodayVisitor[]): TodayVisitor[] {
+  const seen = new Set<string>();
+  const deduped: TodayVisitor[] = [];
+
+  for (const visitor of visitors) {
+    const key = [
+      visitor.name.trim().toLowerCase(),
+      visitor.activity_name.trim().toLowerCase(),
+      visitor.arrival,
+      visitor.departure,
+      (visitor.email ?? visitor.phone ?? "").trim().toLowerCase(),
+      visitor.source,
+    ].join("|");
+
+    if (seen.has(key)) continue;
+    seen.add(key);
+    deduped.push(visitor);
+  }
+
+  return deduped;
 }
 
 function getAdminEnrollmentRequiredCredits(
@@ -1653,7 +1808,7 @@ export async function addUserToSession(
 
   const { data: session, error: sessionError } = await adminClient
     .from("session")
-    .select("id, start_ts, end_ts, activity:activity_id(type, nb_credits)")
+    .select("id, start_ts, end_ts, activity_id, activity:activity_id(type, nb_credits)")
     .eq("id", sessionId)
     .maybeSingle();
 
@@ -1740,6 +1895,33 @@ export async function addUserToSession(
 
   // CONFIRMED status (+ credit deduction) is created by
   // auto_create_registration_status_trigger — do not insert it again.
+
+  if (activity?.type === "pack_decouverte" && session.activity_id) {
+    const reservationStart = new Date(data.reserved_start_ts ?? session.start_ts);
+    const reservationEnd = new Date(data.reserved_end_ts ?? session.end_ts);
+    const participantNamesFromRow = Array.isArray(data.participant_names)
+      ? (data.participant_names as string[])
+      : companionName
+        ? [companionName]
+        : [];
+    void mirrorDiscoveryPackToEncadreeRegistration(adminClient, {
+      userId: accountUserId,
+      packRegistrationId: data.id,
+      packActivityId: session.activity_id,
+      reservationStart,
+      reservationEnd,
+      participantCount,
+      participantNames: participantNamesFromRow,
+      participantEmails: Array.isArray(data.participant_emails)
+        ? (data.participant_emails as string[])
+        : [],
+      reservedMachines: Array.isArray(data.reserved_machines)
+        ? (data.reserved_machines as string[])
+        : [],
+    }).catch((err) => {
+      console.error("Admin addUserToSession: discovery pack mirror failed", err);
+    });
+  }
   
   revalidatePath("/admin");
   if (paymentType === "credits") {
@@ -1768,6 +1950,35 @@ export async function removeUserFromSession(registrationId: string) {
     return { error: error.message };
   }
   
+  revalidatePath("/admin");
+  return { error: null };
+}
+
+/** Clear workshop machine reservation on a practice registration (keeps the booking). */
+export async function clearRegistrationReservedMachines(registrationId: string) {
+  await checkAdmin();
+  const supabase = await createClient();
+
+  if (!UUID_RE.test(registrationId)) {
+    return { error: "Identifiant d'inscription invalide" };
+  }
+
+  const { data, error } = await supabase
+    .from("registration")
+    .update({ reserved_machines: [] })
+    .eq("id", registrationId)
+    .select("id")
+    .maybeSingle();
+
+  if (error) {
+    console.error("Error clearing reserved machines:", error);
+    return { error: error.message };
+  }
+
+  if (!data) {
+    return { error: "Inscription introuvable" };
+  }
+
   revalidatePath("/admin");
   return { error: null };
 }
@@ -2108,7 +2319,12 @@ export async function createSessionsForActivity(
 }
 
 // Create activities by batch based on a source week
-export async function createActivitiesBatch(activityId: string, weekOffset: number = -1, targetWeekOffset: number = 0) {
+export async function createActivitiesBatch(
+  activityId: string,
+  weekOffset: number = -1,
+  targetWeekOffset: number = 0,
+  sessionIds?: string[],
+) {
   await checkAdmin();
   const supabase = await createClient();
 
@@ -2122,9 +2338,23 @@ export async function createActivitiesBatch(activityId: string, weekOffset: numb
     };
   }
 
+  const allowedSessionIds =
+    sessionIds?.length ? new Set(sessionIds) : null;
+  const sessionsToCopy = allowedSessionIds
+    ? sessions.filter((session) => allowedSessionIds.has(session.id))
+    : sessions;
+
+  if (sessionsToCopy.length === 0) {
+    return {
+      error: "Aucun créneau sélectionné pour cette activité",
+      created: 0,
+      warning: null,
+    };
+  }
+
   const weeksAhead = targetWeekOffset - weekOffset;
 
-  const newSessions = sessions.map((session) => ({
+  const newSessions = sessionsToCopy.map((session) => ({
     activity_id: activityId,
     start_ts: shiftParisTimestampByWeeks(session.start_ts, weeksAhead),
     end_ts: shiftParisTimestampByWeeks(session.end_ts, weeksAhead),
@@ -2223,12 +2453,34 @@ export async function createActivitiesBatchMulti(
   activityIds: string[],
   weekOffset: number = -1,
   targetWeekOffset: number = 0,
+  selectedSessionIds?: string[],
 ) {
   await checkAdmin();
 
+  const sessionIdsByActivity = new Map<string, string[]>();
+  if (selectedSessionIds?.length) {
+    const { sessions, error } = await getWeekSessionsForActivities(
+      activityIds,
+      weekOffset,
+    );
+    if (error) {
+      return { error, created: 0, warning: null };
+    }
+    const allowed = new Set(selectedSessionIds);
+    for (const session of sessions ?? []) {
+      if (!allowed.has(session.id)) continue;
+      const bucket = sessionIdsByActivity.get(session.activity_id) ?? [];
+      bucket.push(session.id);
+      sessionIdsByActivity.set(session.activity_id, bucket);
+    }
+    activityIds = [...sessionIdsByActivity.keys()];
+  }
+
   if (activityIds.length === 0) {
     return {
-      error: "Sélectionnez au moins une activité à copier",
+      error: selectedSessionIds?.length
+        ? "Sélectionnez au moins un créneau à copier"
+        : "Sélectionnez au moins une activité à copier",
       created: 0,
       warning: null,
     };
@@ -2236,7 +2488,12 @@ export async function createActivitiesBatchMulti(
 
   const results = await Promise.all(
     activityIds.map((activityId) =>
-      createActivitiesBatch(activityId, weekOffset, targetWeekOffset),
+      createActivitiesBatch(
+        activityId,
+        weekOffset,
+        targetWeekOffset,
+        sessionIdsByActivity.get(activityId),
+      ),
     ),
   );
 

@@ -112,7 +112,9 @@ export function AdminAddActivitiesTab({
   const [warning, setWarning] = useState<string | null>(null);
   const [showCopyNextWeek, setShowCopyNextWeek] = useState(false);
   const [weekSessions, setWeekSessions] = useState<WeekSessionRow[]>([]);
-  const [selectedActivityIds, setSelectedActivityIds] = useState<Set<string>>(new Set());
+  const [selectedSessionIds, setSelectedSessionIds] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [loadingPreview, setLoadingPreview] = useState(false);
   const initialSelectionAppliedRef = useRef(false);
   const [manualActivityId, setManualActivityId] = useState<string>(initialActivityId ?? "");
@@ -136,8 +138,11 @@ export function AdminAddActivitiesTab({
     activityTypes[0] === DISCOVERY_PACK_ACTIVITY_TYPE;
   const isPracticeMode =
     activityTypes?.some((type) => PRACTICE_ACTIVITY_TYPES.has(type)) ?? false;
-  const sessionWord = isPracticeMode ? "créneau" : "session";
-  const sessionWordPlural = isPracticeMode ? "créneaux" : "sessions";
+  const useWeekTimeGrid = isPracticeMode || isDiscoveryPackMode;
+  const slotPickInCopy = useWeekTimeGrid;
+  const sessionWord = isPracticeMode || isDiscoveryPackMode ? "créneau" : "session";
+  const sessionWordPlural =
+    isPracticeMode || isDiscoveryPackMode ? "créneaux" : "sessions";
 
   useEffect(() => {
     setSelectedWeekOffset(initialSourceWeekOffset);
@@ -239,7 +244,7 @@ export function AdminAddActivitiesTab({
       if (result.error) {
         setError(result.error);
         setWeekSessions([]);
-        setSelectedActivityIds(new Set());
+        setSelectedSessionIds(new Set());
         return;
       }
 
@@ -253,10 +258,16 @@ export function AdminAddActivitiesTab({
         initialActivityId &&
         idsWithSessions.has(initialActivityId)
       ) {
-        setSelectedActivityIds(new Set([initialActivityId]));
+        setSelectedSessionIds(
+          new Set(
+            sessions
+              .filter((session) => session.activity_id === initialActivityId)
+              .map((session) => session.id),
+          ),
+        );
         initialSelectionAppliedRef.current = true;
       } else {
-        setSelectedActivityIds(idsWithSessions);
+        setSelectedSessionIds(new Set(sessions.map((session) => session.id)));
       }
 
       if (sessions.length === 0) {
@@ -265,7 +276,7 @@ export function AdminAddActivitiesTab({
     } catch (err) {
       setError(err instanceof Error ? err.message : "Une erreur s'est produite");
       setWeekSessions([]);
-      setSelectedActivityIds(new Set());
+      setSelectedSessionIds(new Set());
     } finally {
       setLoadingPreview(false);
     }
@@ -329,29 +340,62 @@ export function AdminAddActivitiesTab({
       .sort((left, right) => left.activity.name.localeCompare(right.activity.name, "fr"));
   }, [weekSessions, activities]);
 
+  const selectedActivityIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const session of weekSessions) {
+      if (selectedSessionIds.has(session.id)) {
+        ids.add(session.activity_id);
+      }
+    }
+    return ids;
+  }, [weekSessions, selectedSessionIds]);
+
   const selectedSessions = useMemo(
-    () => weekSessions.filter((session) => selectedActivityIds.has(session.activity_id)),
-    [weekSessions, selectedActivityIds],
+    () => weekSessions.filter((session) => selectedSessionIds.has(session.id)),
+    [weekSessions, selectedSessionIds],
   );
 
   const toggleActivitySelection = (activityId: string) => {
-    setSelectedActivityIds((previous) => {
+    const activitySessions = weekSessions.filter(
+      (session) => session.activity_id === activityId,
+    );
+    if (activitySessions.length === 0) return;
+
+    const allSelected = activitySessions.every((session) =>
+      selectedSessionIds.has(session.id),
+    );
+
+    setSelectedSessionIds((previous) => {
       const next = new Set(previous);
-      if (next.has(activityId)) {
-        next.delete(activityId);
-      } else {
-        next.add(activityId);
+      for (const session of activitySessions) {
+        if (allSelected) {
+          next.delete(session.id);
+        } else {
+          next.add(session.id);
+        }
       }
       return next;
     });
   };
 
   const selectAllActivities = () => {
-    setSelectedActivityIds(new Set(activitiesInWeek.map((group) => group.activity.id)));
+    setSelectedSessionIds(new Set(weekSessions.map((session) => session.id)));
   };
 
   const deselectAllActivities = () => {
-    setSelectedActivityIds(new Set());
+    setSelectedSessionIds(new Set());
+  };
+
+  const toggleSessionSelection = (sessionId: string) => {
+    setSelectedSessionIds((previous) => {
+      const next = new Set(previous);
+      if (next.has(sessionId)) {
+        next.delete(sessionId);
+      } else {
+        next.add(sessionId);
+      }
+      return next;
+    });
   };
 
   const handleCreateBatch = async () => {
@@ -365,9 +409,10 @@ export function AdminAddActivitiesTab({
 
     try {
       const result = await createActivitiesBatchMulti(
-        Array.from(selectedActivityIds),
+        [...selectedActivityIds],
         selectedWeekOffset,
         targetWeekOffset,
+        slotPickInCopy ? [...selectedSessionIds] : undefined,
       );
       if (result.error) {
         setError(result.error);
@@ -656,7 +701,7 @@ export function AdminAddActivitiesTab({
         <p className="text-sm text-muted-foreground">
           {mode === "copy"
             ? isPracticeMode
-              ? "Sélectionnez une semaine source, choisissez les activités et copiez les créneaux vers une semaine cible."
+              ? "Sélectionnez une semaine source, choisissez les activités ou cochez des créneaux précis, puis copiez vers une semaine cible."
               : "Sélectionnez une semaine source et copiez les sessions vers une semaine cible."
             : isPracticeMode
               ? "Naviguez semaine par semaine, visualisez le calendrier horaire et créez ou copiez des créneaux d'ouverture."
@@ -715,7 +760,7 @@ export function AdminAddActivitiesTab({
                 <Loader2 className="h-5 w-5 animate-spin" />
                 Chargement du calendrier…
               </div>
-            ) : isPracticeMode ? (
+            ) : useWeekTimeGrid ? (
               <AdminWeekTimeGrid
                 weekOffset={selectedWeekOffset}
                 existingSessions={sourceCalendarSessions}
@@ -725,6 +770,12 @@ export function AdminAddActivitiesTab({
                 onToggleActivity={toggleActivitySelection}
                 onSelectAllActivities={selectAllActivities}
                 onDeselectAllActivities={deselectAllActivities}
+                selectionMode={slotPickInCopy}
+                selectionModePurpose="copy"
+                selectedSessionIds={slotPickInCopy ? selectedSessionIds : undefined}
+                onToggleSessionSelection={
+                  slotPickInCopy ? toggleSessionSelection : undefined
+                }
               />
             ) : (
               <AdminWeekCalendar
@@ -755,8 +806,17 @@ export function AdminAddActivitiesTab({
                 </p>
               ) : null}
 
+              {slotPickInCopy && selectedSessions.length > 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  {selectedSessions.length} créneau
+                  {selectedSessions.length > 1 ? "x" : ""} sélectionné
+                  {selectedSessions.length > 1 ? "s" : ""} · {selectedActivityIds.size}{" "}
+                  activité{selectedActivityIds.size > 1 ? "s" : ""}
+                </p>
+              ) : null}
+
               {!loadingPreview && selectedSessions.length > 0 ? (
-                isPracticeMode ? (
+                useWeekTimeGrid ? (
                   <AdminWeekTimeGrid
                     weekOffset={targetWeekOffset}
                     previewSessions={targetCalendarSessions}
@@ -780,7 +840,9 @@ export function AdminAddActivitiesTab({
                 )
               ) : !loadingPreview ? (
                 <p className="text-sm text-muted-foreground text-center py-8">
-                  Sélectionnez des activités dans le calendrier source pour voir l&apos;aperçu.
+                  {slotPickInCopy
+                    ? "Sélectionnez des créneaux dans le calendrier source pour voir l'aperçu."
+                    : "Sélectionnez des activités dans le calendrier source pour voir l'aperçu."}
                 </p>
               ) : null}
 
@@ -788,7 +850,11 @@ export function AdminAddActivitiesTab({
                 {selectedSessions.length > 0 && !sourceEqualsTarget && (
                   <Button
                     onClick={handleCreateBatch}
-                    disabled={creating || selectedActivityIds.size === 0}
+                    disabled={
+                      creating ||
+                      selectedSessions.length === 0 ||
+                      selectedActivityIds.size === 0
+                    }
                   >
                     {creating ? (
                       <>

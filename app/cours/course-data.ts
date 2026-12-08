@@ -21,7 +21,7 @@ export type Course = {
 };
 
 import {
-  formatCourseDiscipline,
+  formatCoursUniverseLabel,
   normalizeActivityDisciplines,
 } from "@/lib/course-disciplines";
 
@@ -106,7 +106,7 @@ export function slugify(value: string) {
 }
 
 function splitCourseName(name: string, disciplineFromDb?: string | null) {
-  const fromDb = formatCourseDiscipline(disciplineFromDb);
+  const fromDb = formatCoursUniverseLabel(disciplineFromDb);
   if (fromDb) {
     const titleFromPrefix = name.includes("/")
       ? name.split("/").slice(1).join("/").trim()
@@ -119,7 +119,9 @@ function splitCourseName(name: string, disciplineFromDb?: string | null) {
 
   const [discipline, ...rest] = name.split("/");
   const displayDiscipline =
-    formatCourseDiscipline(discipline.trim()) ?? DEFAULT_COURSE_DISCIPLINE;
+    formatCoursUniverseLabel(discipline.trim()) ??
+    formatCoursUniverseLabel("menuiserie") ??
+    DEFAULT_COURSE_DISCIPLINE;
 
   if (rest.length === 0) {
     return {
@@ -211,7 +213,7 @@ export function getCoursesFromDb(data?: DbCourse[] | null): Course[] {
     const disciplineLabels = Array.from(
       new Set(
         [
-          ...disciplineKeys.map((key) => formatCourseDiscipline(key)),
+          ...disciplineKeys.map((key) => formatCoursUniverseLabel(key)),
           discipline,
         ].filter((value): value is string => Boolean(value)),
       ),

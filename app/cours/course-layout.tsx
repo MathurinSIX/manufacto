@@ -39,6 +39,7 @@ function toDisciplineKey(label: string): CourseDiscipline {
   if (isCourseDiscipline(normalized)) {
     return normalized;
   }
+  if (normalized.includes("textile")) return "couture";
   if (normalized.includes("couture")) return "couture";
   if (normalized.includes("ceramique")) return "ceramique";
   if (normalized.includes("electronique")) return "electronique";
@@ -72,7 +73,7 @@ export function CourseCard({ course }: CourseCardProps) {
           />
         </div>
         <div className="flex flex-1 flex-col p-5">
-          {discipline === "autre" ? (
+          {discipline === "autre" || discipline === "couture" ? (
             <p
               className="text-sm font-bold uppercase tracking-[0.12em]"
               style={{ color: colors.fg }}

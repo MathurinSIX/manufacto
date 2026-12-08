@@ -15,6 +15,7 @@ import {
   searchSquareSubscriptionsForCustomer,
 } from "@/lib/square/subscriptions";
 import type { SquareProduct } from "@/lib/square/products";
+import { mirrorDiscoveryPackToEncadreeRegistration } from "@/lib/discovery-pack-mirror-encadree";
 import { notifyRegistrationConfirmed } from "@/lib/email/registration-emails";
 import {
   clampParticipantCount,
@@ -1851,6 +1852,20 @@ async function registerUserForCourseSession({
   if (!isPracticeReservation && session.session_group_id) {
     await enrollRemainingSeriesParts();
   }
+
+  void mirrorDiscoveryPackToEncadreeRegistration(supabase, {
+    userId,
+    packRegistrationId: insertedRegistration.id,
+    packActivityId: session.activity_id,
+    reservationStart: reservationStart ?? new Date(session.start_ts),
+    reservationEnd: reservationEnd ?? new Date(session.end_ts),
+    participantCount,
+    participantNames,
+    participantEmails,
+    reservedMachines: machines,
+  }).catch((err) => {
+    console.error("Failed to mirror discovery pack to encadree:", err);
+  });
 
   void notifyRegistrationConfirmed(insertedRegistration.id).catch((err) => {
     console.error("Failed to send registration confirmation email:", err);

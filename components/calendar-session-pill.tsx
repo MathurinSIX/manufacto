@@ -6,18 +6,11 @@ import { ActivitySessionPicker } from "@/components/activity-session-picker";
 import type { CalendarSessionItem } from "@/components/monthly-calendar";
 import {
   COURSE_DISCIPLINE_COLORS,
+  coursUniverseLabelForDiscipline,
   type CourseDiscipline,
 } from "@/lib/course-disciplines";
 import { PARIS_TIMEZONE } from "@/lib/paris-calendar";
 import { cn } from "@/lib/utils";
-
-const DISCIPLINE_LABEL: Record<CourseDiscipline, string> = {
-  menuiserie: "Menuiserie",
-  couture: "Couture",
-  electronique: "Électronique",
-  ceramique: "Céramique",
-  autre: "Autre",
-};
 
 const NEUTRAL_PILL_STYLE: CSSProperties = {
   color: "#1f1f1f",
@@ -42,7 +35,7 @@ function stripDisciplinePrefix(
   const candidates = [
     `${discipline}/`,
     `${discipline} /`,
-    `${DISCIPLINE_LABEL[discipline].toLowerCase()}/`,
+    `${coursUniverseLabelForDiscipline(discipline).toLowerCase()}/`,
   ];
   for (const prefix of candidates) {
     if (lower.startsWith(prefix)) {

@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import {
   CalendarDays,
@@ -12,6 +13,7 @@ import {
   Users,
   Wrench,
 } from "lucide-react";
+import type { User } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
@@ -28,6 +30,58 @@ const NAV = [
   },
   { href: "/admin?tab=visits", tab: "visits", label: "Visites", Icon: MapPin },
 ] as const;
+
+function adminDisplayName(user: User) {
+  const first = user.user_metadata?.first_name?.trim();
+  const last = user.user_metadata?.last_name?.trim();
+  const full = [first, last].filter(Boolean).join(" ");
+  return full || user.email?.split("@")[0] || "Admin";
+}
+
+function AdminSessionBar() {
+  const [user, setUser] = useState<User | null>(null);
+
+  useEffect(() => {
+    const supabase = createClient();
+    void supabase.auth.getUser().then(({ data }) => setUser(data.user ?? null));
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null);
+    });
+    return () => subscription.unsubscribe();
+  }, []);
+
+  const environmentLabel = useMemo(() => {
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
+    if (url.includes("127.0.0.1") || url.includes("localhost")) return "Local";
+    return null;
+  }, []);
+
+  if (!user) return null;
+
+  return (
+    <Link
+      href={`/admin/users/${user.id}`}
+      className="mb-5 flex flex-wrap items-center gap-2 rounded-[14px] border border-black/10 bg-white/90 px-3 py-2.5 text-sm shadow-sm ring-1 ring-black/5 transition hover:border-[#f56800]/35 hover:bg-[#fffaf5] md:px-4"
+    >
+      <span className="font-semibold text-black/85">{adminDisplayName(user)}</span>
+      <span className="text-black/45">·</span>
+      <span className="truncate text-black/60">{user.email}</span>
+      {user.app_metadata?.role === "admin" ? (
+        <span className="rounded-full bg-[#fff3e8] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#f56800]">
+          Admin
+        </span>
+      ) : null}
+      {environmentLabel ? (
+        <span className="rounded-full bg-black/5 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-black/50">
+          {environmentLabel}
+        </span>
+      ) : null}
+      <span className="ml-auto text-xs font-medium text-[#f56800]">Voir la fiche →</span>
+    </Link>
+  );
+}
 
 function AdminLogoutButton({ className }: { className?: string }) {
   const router = useRouter();
@@ -112,6 +166,7 @@ export function AdminAppShell({ children }: { children: React.ReactNode }) {
       </header>
 
       <div className="relative z-10 mx-auto w-full max-w-lg flex-1 px-4 pb-24 pt-5 md:max-w-[1200px] md:px-5 md:pb-12 md:pt-8">
+        <AdminSessionBar />
         {children}
       </div>
 

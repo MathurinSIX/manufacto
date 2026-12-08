@@ -149,6 +149,8 @@ interface AdminWeekTimeGridProps {
   onSelectAllActivities?: () => void;
   onDeselectAllActivities?: () => void;
   legendReadOnly?: boolean;
+  /** Adjusts the hint shown when `selectionMode` is on. */
+  selectionModePurpose?: "delete" | "copy";
   className?: string;
 }
 
@@ -179,6 +181,7 @@ export function AdminWeekTimeGrid({
   onSelectAllActivities,
   onDeselectAllActivities,
   legendReadOnly = false,
+  selectionModePurpose = "delete",
   className,
 }: AdminWeekTimeGridProps) {
   const columnRefs = useRef<Map<string, HTMLDivElement>>(new Map());
@@ -352,9 +355,13 @@ export function AdminWeekTimeGrid({
 
     const isActivitySelected =
       variant === "preview" ||
-      !selectedActivityIds ||
-      !session.activity_id ||
-      selectedActivityIds.has(session.activity_id);
+      (variant === "existing" &&
+      selectedSessionIds &&
+      session.id
+        ? selectedSessionIds.has(session.id)
+        : !selectedActivityIds ||
+          !session.activity_id ||
+          selectedActivityIds.has(session.activity_id));
 
     const colorClass = session.activity_id
       ? getActivityColorClass(session.activity_id, activityIdsForColors)
@@ -419,7 +426,10 @@ export function AdminWeekTimeGrid({
           variant === "existing" && "z-10",
           variant === "preview" && selectable && "pointer-events-none",
           isClickable && "pointer-events-auto cursor-pointer hover:brightness-95",
-          isSelected && "ring-2 ring-destructive ring-offset-1",
+          isSelected &&
+            (selectionModePurpose === "copy"
+              ? "ring-2 ring-primary ring-offset-1"
+              : "ring-2 ring-destructive ring-offset-1"),
           !isActivitySelected && "opacity-30",
         )}
         style={{
@@ -581,7 +591,10 @@ export function AdminWeekTimeGrid({
         ) : null}
         {selectionMode ? (
           <span className="text-muted-foreground">
-            · Mode sélection : cliquez sur les créneaux à supprimer
+            ·{" "}
+            {selectionModePurpose === "copy"
+              ? "Cliquez sur les créneaux à recopier (activité entière via la légende)"
+              : "Mode sélection : cliquez sur les créneaux à supprimer"}
           </span>
         ) : null}
       </div>
