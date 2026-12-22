@@ -127,7 +127,8 @@ export const FEATURED_COURSES: FeaturedCourse[] = [
   {
     title: "Fabriquer un tabouret en bois",
     blurb: "De la découpe à l’assemblage, repartez avec un objet fini.",
-    image: P.tabouret12,
+    image:
+      "https://smtlyudqsfqvrxtzzwea.supabase.co/storage/v1/object/public/activity-images/activities/1783528260435-whatsapp-image-2026-07-08-at-18-30-40.jpeg",
     word: P.wordMenuiserie,
     wordW: 496,
     wordH: 90,
@@ -137,7 +138,7 @@ export const FEATURED_COURSES: FeaturedCourse[] = [
   {
     title: "Découverte des machines stationnaires",
     blurb: "Apprenez à utiliser en sécurité les grandes machines de l’atelier.",
-    image: P.machines2,
+    image: "/assets/cours/Découverte des machines stationnaires/Image-8.jpg",
     word: P.wordMenuiserie,
     wordW: 496,
     wordH: 90,
@@ -147,7 +148,7 @@ export const FEATURED_COURSES: FeaturedCourse[] = [
   {
     title: "Se former aux techniques d’assemblage",
     blurb: "Tenons, mortaises et assemblages solides — les bases du métier.",
-    image: P.assemblages1,
+    image: "/assets/cours/Initiation aux assemblages traditionnels/Image-7.jpg",
     word: P.wordMenuiserie,
     wordW: 496,
     wordH: 90,
@@ -157,7 +158,8 @@ export const FEATURED_COURSES: FeaturedCourse[] = [
   {
     title: "Apprendre à utiliser une machine à coudre",
     blurb: "Les gestes de base pour démarrer en couture en toute confiance.",
-    image: P.heroCoutureNew,
+    image:
+      "https://smtlyudqsfqvrxtzzwea.supabase.co/storage/v1/object/public/activity-images/activities/1779893397253-whatsapp-image-2026-05-27-at-16-49-40.jpeg",
     word: P.wordCouture,
     wordW: 400,
     wordH: 90,
@@ -197,7 +199,8 @@ export const FEATURED_COURSES: FeaturedCourse[] = [
   {
     title: "Repair Café",
     blurb: "Venez réparer vos appareils avec de l’aide — électronique accessible.",
-    image: P.heroElecNew,
+    image:
+      "https://smtlyudqsfqvrxtzzwea.supabase.co/storage/v1/object/public/activity-images/activities/1780493160167-whatsapp-image-2026-06-01-at-16-44-25.jpeg",
     word: P.wordElectronique,
     wordW: 480,
     wordH: 90,

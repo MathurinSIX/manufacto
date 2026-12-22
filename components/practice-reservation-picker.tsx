@@ -51,6 +51,7 @@ import {
   redirectToLegalDocsIfRequired,
 } from "@/lib/legal/client";
 import {
+  isPotterWheelUnavailable,
   isWorkshopMachineId,
   workshopMachineCapacity,
 } from "@/lib/workshop-machines";
@@ -728,13 +729,34 @@ export function PracticeReservationPicker({
     selectionRange,
   ]);
 
+  const closedMachineIds = useMemo(() => {
+    if (!selectionRange) return new Set<string>();
+    const rangeStart = new Date(selectionRange.start);
+    const rangeEnd = new Date(selectionRange.end);
+    return new Set(
+      availableMachines
+        .filter((machine) =>
+          isPotterWheelUnavailable({
+            activityType,
+            machineId: machine.id,
+            rangeStart,
+            rangeEnd,
+          }),
+        )
+        .map((machine) => machine.id),
+    );
+  }, [activityType, availableMachines, selectionRange]);
+
   useEffect(() => {
     const allowed = new Set<string>(availableMachines.map((machine) => machine.id));
     const taken = new Set(takenMachines);
     setSelectedMachines((current) =>
-      current.filter((machine) => allowed.has(machine) && !taken.has(machine)),
+      current.filter(
+        (machine) =>
+          allowed.has(machine) && !taken.has(machine) && !closedMachineIds.has(machine),
+      ),
     );
-  }, [availableMachines, takenMachines]);
+  }, [availableMachines, closedMachineIds, takenMachines]);
 
   const hasConsecutiveSelection = areHourSlotsConsecutive(orderedSelectedSlots);
 
@@ -1330,10 +1352,10 @@ export function PracticeReservationPicker({
         <div className="space-y-2 rounded-lg border border-black/10 bg-white p-4 text-sm">
           <p className="font-medium text-black">Réserver une machine</p>
           <p className="text-xs text-black/60">
-            Facultatif. Le tour à bois peut être utilisé par 2 personnes sur le
-            même créneau. Les autres machines restent réservées à une seule
-            personne. Merci de cocher la case uniquement si vous allez utiliser
-            la machine sur toute la durée du créneau.
+            Facultatif. Une seule machine par personne sur un même créneau. Le
+            tour à bois peut être utilisé par 2 personnes. Merci de cocher la
+            case uniquement si vous allez utiliser la machine sur toute la
+            durée du créneau.
           </p>
           {selectedHourChecks.length === 0 ? (
             <p className="text-sm text-black/70">
@@ -1348,25 +1370,24 @@ export function PracticeReservationPicker({
                 const neededPlaces = machine.id === "tour-bois" ? participantCount : 1;
                 const taken =
                   takenMachines.includes(machine.id) || remaining < neededPlaces;
+                const closed = closedMachineIds.has(machine.id);
+                const unavailable = taken || closed;
                 const checked = selectedMachines.includes(machine.id);
-                const statusLabel =
-                  remaining <= 0
+                const statusLabel = closed
+                  ? "Indisponible jeudi et vendredi"
+                  : remaining <= 0
                     ? "Déjà utilisée"
-                    : capacity > 1 && remaining < neededPlaces
+                    : capacity > 1 && remaining < capacity
                       ? remaining === 1
                         ? "1 place restante"
                         : `${remaining} places restantes`
-                      : capacity > 1 && remaining < capacity
-                        ? remaining === 1
-                          ? "1 place restante"
-                          : `${remaining} places restantes`
-                        : null;
+                      : null;
                 return (
                   <label
                     key={machine.id}
                     className={cn(
                       "flex items-center justify-between gap-3 rounded-md border px-3 py-2",
-                      taken
+                      unavailable
                         ? "cursor-not-allowed border-black/10 bg-black/5 text-black/45"
                         : "cursor-pointer border-black/15 bg-white",
                     )}
@@ -1376,12 +1397,11 @@ export function PracticeReservationPicker({
                         type="checkbox"
                         className="h-4 w-4 accent-[#4a56dd]"
                         checked={checked}
-                        disabled={taken}
+                        disabled={unavailable}
                         onChange={() => {
+                          if (unavailable) return;
                           setSelectedMachines((current) =>
-                            current.includes(machine.id)
-                              ? current.filter((id) => id !== machine.id)
-                              : [...current, machine.id],
+                            current.includes(machine.id) ? [] : [machine.id],
                           );
                         }}
                       />

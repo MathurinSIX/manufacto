@@ -220,6 +220,10 @@ BEGIN
     RETURN NEW;
   END IF;
 
+  IF cardinality(NEW.reserved_machines) > 1 THEN
+    RAISE EXCEPTION 'Vous ne pouvez réserver qu''une seule machine sur un même créneau';
+  END IF;
+
   IF NEW.reserved_start_ts IS NULL OR NEW.reserved_end_ts IS NULL THEN
     RAISE EXCEPTION 'Une machine se réserve sur un créneau horaire';
   END IF;
@@ -267,6 +271,23 @@ BEGIN
         END IF;
       END IF;
     END LOOP;
+  END IF;
+
+  SELECT machine INTO machine_id
+  FROM (
+    SELECT unnest(r.reserved_machines) AS machine
+    FROM public.registration r
+    WHERE r.user_id = NEW.user_id
+      AND r.id IS DISTINCT FROM NEW.id
+      AND r.reserved_start_ts < NEW.reserved_end_ts
+      AND r.reserved_end_ts > NEW.reserved_start_ts
+      AND cardinality(r.reserved_machines) > 0
+      AND private.registration_is_active(r.id)
+  ) taken
+  LIMIT 1;
+
+  IF machine_id IS NOT NULL THEN
+    RAISE EXCEPTION 'Vous avez déjà une machine réservée sur ce créneau';
   END IF;
 
   FOREACH machine_id IN ARRAY (

@@ -189,20 +189,29 @@ export function AdminAddActivitiesTab({
               ? activity.type ? activityTypes.includes(activity.type) : false
               : true;
           });
+          const discoveryActivities = isDiscoveryPackMode
+            ? filteredActivities.sort((a, b) => {
+                const leftIndex = DISCOVERY_PACK_DISCIPLINE_ORDER.indexOf(
+                  a.discipline as (typeof DISCOVERY_PACK_DISCIPLINE_ORDER)[number],
+                );
+                const rightIndex = DISCOVERY_PACK_DISCIPLINE_ORDER.indexOf(
+                  b.discipline as (typeof DISCOVERY_PACK_DISCIPLINE_ORDER)[number],
+                );
+                const normalizedLeftIndex = leftIndex === -1 ? Number.MAX_SAFE_INTEGER : leftIndex;
+                const normalizedRightIndex = rightIndex === -1 ? Number.MAX_SAFE_INTEGER : rightIndex;
+                return normalizedLeftIndex - normalizedRightIndex || a.name.localeCompare(b.name, "fr");
+              })
+            : filteredActivities;
+          const seenDisciplines = new Set<string>();
           setActivities(
             isDiscoveryPackMode
-              ? filteredActivities.sort((a, b) => {
-                  const leftIndex = DISCOVERY_PACK_DISCIPLINE_ORDER.indexOf(
-                    a.discipline as (typeof DISCOVERY_PACK_DISCIPLINE_ORDER)[number],
-                  );
-                  const rightIndex = DISCOVERY_PACK_DISCIPLINE_ORDER.indexOf(
-                    b.discipline as (typeof DISCOVERY_PACK_DISCIPLINE_ORDER)[number],
-                  );
-                  const normalizedLeftIndex = leftIndex === -1 ? Number.MAX_SAFE_INTEGER : leftIndex;
-                  const normalizedRightIndex = rightIndex === -1 ? Number.MAX_SAFE_INTEGER : rightIndex;
-                  return normalizedLeftIndex - normalizedRightIndex || a.name.localeCompare(b.name, "fr");
+              ? discoveryActivities.filter((activity) => {
+                  const key = activity.discipline ?? activity.id;
+                  if (seenDisciplines.has(key)) return false;
+                  seenDisciplines.add(key);
+                  return true;
                 })
-              : filteredActivities,
+              : discoveryActivities,
           );
         }
       } catch (err) {

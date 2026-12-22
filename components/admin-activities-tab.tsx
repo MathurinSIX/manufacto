@@ -451,6 +451,35 @@ const PRACTICE_ACTIVITY_TYPES = new Set([
   "cuisson",
 ]);
 
+const DISCOVERY_PACK_DISCIPLINE_ORDER = ["couture", "menuiserie", "ceramique"] as const;
+
+function discoveryPackSessionCount(activity: Activity) {
+  return activity.sessionsByDate.reduce((total, day) => total + day.sessions.length, 0);
+}
+
+function dedupeDiscoveryPacks(activities: Activity[]) {
+  const byDiscipline = new Map<string, Activity>();
+  for (const activity of activities) {
+    const key = activity.discipline?.trim() || activity.id;
+    const existing = byDiscipline.get(key);
+    if (!existing || discoveryPackSessionCount(activity) > discoveryPackSessionCount(existing)) {
+      byDiscipline.set(key, activity);
+    }
+  }
+
+  return [...byDiscipline.values()].sort((left, right) => {
+    const leftIndex = DISCOVERY_PACK_DISCIPLINE_ORDER.indexOf(
+      left.discipline as (typeof DISCOVERY_PACK_DISCIPLINE_ORDER)[number],
+    );
+    const rightIndex = DISCOVERY_PACK_DISCIPLINE_ORDER.indexOf(
+      right.discipline as (typeof DISCOVERY_PACK_DISCIPLINE_ORDER)[number],
+    );
+    const normalizedLeft = leftIndex === -1 ? Number.MAX_SAFE_INTEGER : leftIndex;
+    const normalizedRight = rightIndex === -1 ? Number.MAX_SAFE_INTEGER : rightIndex;
+    return normalizedLeft - normalizedRight || left.name.localeCompare(right.name, "fr");
+  });
+}
+
 export function AdminActivitiesTab({
   activityTypes,
   title = "Sessions",
@@ -527,6 +556,9 @@ export function AdminActivitiesTab({
   const isPracticeView = activityTypes?.some((type) =>
     PRACTICE_ACTIVITY_TYPES.has(type),
   ) ?? false;
+  const isDiscoveryPackView =
+    activityTypes?.length === 1 && activityTypes[0] === "pack_decouverte";
+  const showActivityOffers = isPracticeView || isDiscoveryPackView;
 
   const syncCalendarToUrl = useCallback(
     (nextWeekOffset: number, nextSelectedDate: string) => {
@@ -587,14 +619,14 @@ export function AdminActivitiesTab({
   }, [searchParams]);
 
   const visibleActivities = useMemo(() => {
-    if (!isPracticeView || selectedPracticeActivityId === PRACTICE_ACTIVITY_FILTER_ALL) {
+    if (!showActivityOffers || selectedPracticeActivityId === PRACTICE_ACTIVITY_FILTER_ALL) {
       return activities;
     }
     return activities.filter((activity) => activity.id === selectedPracticeActivityId);
-  }, [activities, isPracticeView, selectedPracticeActivityId]);
+  }, [activities, showActivityOffers, selectedPracticeActivityId]);
 
   const practiceActivityFilterGroups = useMemo(() => {
-    if (!isPracticeView) return [];
+    if (!showActivityOffers) return [];
 
     const byDiscipline = new Map(
       COURSE_DISCIPLINE_OPTIONS.map((option) => [option.value, [] as Activity[]]),
@@ -612,7 +644,7 @@ export function AdminActivitiesTab({
         a.name.localeCompare(b.name, "fr"),
       ),
     })).filter((group) => group.activities.length > 0);
-  }, [activities, isPracticeView]);
+  }, [activities, showActivityOffers]);
 
   const selectedActivity = useMemo(() => {
     if (!selectedSession) {
@@ -687,10 +719,14 @@ export function AdminActivitiesTab({
         const practiceTab = activityTypes?.some((type) =>
           PRACTICE_ACTIVITY_TYPES.has(type),
         );
+        const discoveryTab =
+          activityTypes?.length === 1 && activityTypes[0] === "pack_decouverte";
         setActivities(
           practiceTab
             ? dedupePracticeActivitiesByName(filteredActivities)
-            : filteredActivities,
+            : discoveryTab
+              ? dedupeDiscoveryPacks(filteredActivities)
+              : filteredActivities,
         );
       }
 
@@ -825,7 +861,7 @@ export function AdminActivitiesTab({
   );
 
   const effectiveDefaultActivityId =
-    isPracticeView && selectedPracticeActivityId !== PRACTICE_ACTIVITY_FILTER_ALL
+    showActivityOffers && selectedPracticeActivityId !== PRACTICE_ACTIVITY_FILTER_ALL
       ? selectedPracticeActivityId
       : defaultActivityId;
 
@@ -835,6 +871,8 @@ export function AdminActivitiesTab({
     allowManualRepeat,
     isPracticeMode: isPracticeView,
     defaultActivityId: effectiveDefaultActivityId,
+    defaultDurationMinutes: isDiscoveryPackView ? 120 : 60,
+    defaultMaxRegistrations: isDiscoveryPackView ? "2" : "",
     onCreated: () => {
       loadData();
       onSessionsCreated?.();
@@ -1404,7 +1442,7 @@ export function AdminActivitiesTab({
         </div>
       </div>
 
-      {isPracticeView ? (
+      {showActivityOffers ? (
         <div className="rounded-lg border bg-muted/30 p-3 space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mr-1">

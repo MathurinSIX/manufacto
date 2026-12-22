@@ -355,13 +355,9 @@ export function AdminWeekTimeGrid({
 
     const isActivitySelected =
       variant === "preview" ||
-      (variant === "existing" &&
-      selectedSessionIds &&
-      session.id
-        ? selectedSessionIds.has(session.id)
-        : !selectedActivityIds ||
-          !session.activity_id ||
-          selectedActivityIds.has(session.activity_id));
+      !selectedActivityIds ||
+      !session.activity_id ||
+      selectedActivityIds.has(session.activity_id);
 
     const colorClass = session.activity_id
       ? getActivityColorClass(session.activity_id, activityIdsForColors)
