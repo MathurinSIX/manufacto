@@ -36,6 +36,11 @@ export function machinesForDiscipline(
   return WORKSHOP_MACHINES.filter((machine) => machine.discipline === discipline);
 }
 
+/** How many people can reserve this machine on the same overlapping slot. */
+export function workshopMachineCapacity(machineId: string): number {
+  return machineId === "tour-bois" ? 2 : 1;
+}
+
 export function machineLabel(id: string) {
   return WORKSHOP_MACHINES.find((machine) => machine.id === id)?.label ?? id;
 }

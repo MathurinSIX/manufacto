@@ -1024,7 +1024,9 @@ export async function registerForPracticeReservation(
     return {
       error: message.includes("déjà réservée")
         ? "Cette machine est déjà réservée sur ce créneau."
-        : "Votre inscription n'a pas pu être enregistrée.",
+        : message.includes("tour à bois")
+          ? "Le tour à bois n'a plus assez de places sur ce créneau."
+          : "Votre inscription n'a pas pu être enregistrée.",
       registrationIds: [],
     };
   }

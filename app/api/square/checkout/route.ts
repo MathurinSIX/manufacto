@@ -351,6 +351,7 @@ export async function POST(request: Request) {
             p_start: reservationStartDate.toISOString(),
             p_end: reservationEndDate.toISOString(),
             p_discipline: discipline,
+            p_participant_count: participantCount,
           },
         );
 

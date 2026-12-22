@@ -52,6 +52,7 @@ import {
 } from "@/lib/legal/client";
 import {
   isWorkshopMachineId,
+  workshopMachineCapacity,
 } from "@/lib/workshop-machines";
 import { machinesReservableForPracticeSlot } from "@/lib/workshop-machine-availability";
 
@@ -280,6 +281,9 @@ export function PracticeReservationPicker({
   const [selectedHourKeys, setSelectedHourKeys] = useState<string[]>([]);
   const [selectedMachines, setSelectedMachines] = useState<string[]>([]);
   const [takenMachines, setTakenMachines] = useState<string[]>([]);
+  const [machineRemaining, setMachineRemaining] = useState<Record<string, number>>(
+    {},
+  );
   const [isLoading, setIsLoading] = useState(true);
   const [isRegistering, setIsRegistering] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -654,34 +658,75 @@ export function PracticeReservationPicker({
   useEffect(() => {
     if (!availableMachines.length || !selectionRange || !activityDiscipline) {
       setTakenMachines([]);
+      setMachineRemaining({});
       return;
     }
 
     let cancelled = false;
     const supabase = createClient();
-    void supabase
-      .rpc("workshop_machines_taken", {
+    void Promise.all([
+      supabase.rpc("workshop_machines_taken", {
         p_start: selectionRange.start,
         p_end: selectionRange.end,
         p_discipline: activityDiscipline,
-      })
-      .then(({ data, error }) => {
-        if (cancelled) return;
-        if (error) {
-          console.error("Error fetching reserved machines:", error);
-          setTakenMachines([]);
-          return;
-        }
-        const taken = Array.isArray(data)
-          ? data.filter((machine): machine is string => typeof machine === "string")
+        p_participant_count: participantCount,
+      }),
+      supabase.rpc("workshop_machine_remaining", {
+        p_start: selectionRange.start,
+        p_end: selectionRange.end,
+        p_discipline: activityDiscipline,
+      }),
+    ]).then(([takenResult, remainingResult]) => {
+      if (cancelled) return;
+      if (takenResult.error) {
+        console.error("Error fetching reserved machines:", takenResult.error);
+        setTakenMachines([]);
+      } else {
+        const taken = Array.isArray(takenResult.data)
+          ? takenResult.data.filter(
+              (machine): machine is string => typeof machine === "string",
+            )
           : [];
         setTakenMachines(taken);
-      });
+      }
+
+      if (remainingResult.error) {
+        console.error(
+          "Error fetching remaining machine places:",
+          remainingResult.error,
+        );
+        setMachineRemaining({});
+        return;
+      }
+
+      const remainingRows = Array.isArray(remainingResult.data)
+        ? remainingResult.data
+        : [];
+      const nextRemaining: Record<string, number> = {};
+      for (const row of remainingRows) {
+        if (
+          row &&
+          typeof row === "object" &&
+          "machine" in row &&
+          "remaining" in row &&
+          typeof row.machine === "string" &&
+          typeof row.remaining === "number"
+        ) {
+          nextRemaining[row.machine] = row.remaining;
+        }
+      }
+      setMachineRemaining(nextRemaining);
+    });
 
     return () => {
       cancelled = true;
     };
-  }, [activityDiscipline, availableMachines.length, selectionRange]);
+  }, [
+    activityDiscipline,
+    availableMachines.length,
+    participantCount,
+    selectionRange,
+  ]);
 
   useEffect(() => {
     const allowed = new Set<string>(availableMachines.map((machine) => machine.id));
@@ -1285,9 +1330,10 @@ export function PracticeReservationPicker({
         <div className="space-y-2 rounded-lg border border-black/10 bg-white p-4 text-sm">
           <p className="font-medium text-black">Réserver une machine</p>
           <p className="text-xs text-black/60">
-            Facultatif. Une machine ne peut être utilisée que par une seule
-            personne sur le créneau. Merci de cocher la case uniquement si vous
-            allez utiliser la machine sur toute la durée du créneau.
+            Facultatif. Le tour à bois peut être utilisé par 2 personnes sur le
+            même créneau. Les autres machines restent réservées à une seule
+            personne. Merci de cocher la case uniquement si vous allez utiliser
+            la machine sur toute la durée du créneau.
           </p>
           {selectedHourChecks.length === 0 ? (
             <p className="text-sm text-black/70">
@@ -1297,8 +1343,24 @@ export function PracticeReservationPicker({
           ) : (
             <div className="grid gap-2">
               {availableMachines.map((machine) => {
-                const taken = takenMachines.includes(machine.id);
+                const capacity = workshopMachineCapacity(machine.id);
+                const remaining = machineRemaining[machine.id] ?? capacity;
+                const neededPlaces = machine.id === "tour-bois" ? participantCount : 1;
+                const taken =
+                  takenMachines.includes(machine.id) || remaining < neededPlaces;
                 const checked = selectedMachines.includes(machine.id);
+                const statusLabel =
+                  remaining <= 0
+                    ? "Déjà utilisée"
+                    : capacity > 1 && remaining < neededPlaces
+                      ? remaining === 1
+                        ? "1 place restante"
+                        : `${remaining} places restantes`
+                      : capacity > 1 && remaining < capacity
+                        ? remaining === 1
+                          ? "1 place restante"
+                          : `${remaining} places restantes`
+                        : null;
                 return (
                   <label
                     key={machine.id}
@@ -1325,9 +1387,9 @@ export function PracticeReservationPicker({
                       />
                       {machine.label}
                     </span>
-                    {taken ? (
+                    {statusLabel ? (
                       <span className="text-xs font-semibold uppercase tracking-wide">
-                        Déjà utilisée
+                        {statusLabel}
                       </span>
                     ) : null}
                   </label>
