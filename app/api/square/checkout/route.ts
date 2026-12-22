@@ -22,6 +22,7 @@ import {
   isUnitCreditPack,
 } from "@/lib/square/products";
 import { inferPracticeDiscipline } from "@/lib/course-disciplines";
+import { assertCeramiqueCourseEncadreeForSession } from "@/lib/ceramique-course-mirror-encadree";
 import {
   isWorkshopMachineId,
   machinesForDiscipline,
@@ -567,6 +568,18 @@ export async function POST(request: Request) {
         : null;
 
     if (coursePrice != null && Number.isFinite(coursePrice) && coursePrice > 0) {
+      const encadreeError = await assertCeramiqueCourseEncadreeForSession(
+        adminClient,
+        {
+          sessionId: normalizedSessionId,
+          userId: accountUserId,
+          participantCount: Math.max(1, participantCount),
+        },
+      );
+      if (encadreeError) {
+        return NextResponse.json({ error: encadreeError }, { status: 409 });
+      }
+
       const courseQuantity = Math.max(1, participantCount);
       const courseAmountCents = Math.round(coursePrice * 100) * courseQuantity;
       const courseName = activity?.name?.trim() || "Cours";

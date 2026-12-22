@@ -17,6 +17,13 @@ import { CancelledReservationsList } from "@/components/cancelled-reservations-l
 import { CreditHistoryList } from "@/components/credit-history-list";
 import { AdminUserCreditsHeader } from "@/components/admin-user-credits-header";
 import { AdminUserLegalSection } from "@/components/admin-user-legal-section";
+import { AdminUserSubscriptionForm } from "@/components/admin-user-subscription-form";
+import { ExpiredCreditsPotPreference } from "@/components/expired-credits-pot-preference";
+import { loadExpiredCreditsPotPreference } from "@/lib/credit-expiry";
+import {
+  loadUserSubscription,
+  syncUserSubscriptionCredits,
+} from "@/lib/user-subscription";
 import { createClient as createAdminClient } from "@supabase/supabase-js";
 import { getUserLegalCompliance } from "@/lib/legal/status";
 import { loadAccountShare } from "@/lib/account-share";
@@ -263,6 +270,13 @@ async function UserAccountContent({
       return latestStatus && latestStatus.status === "CANCELLED";
     }) || [];
 
+  await syncUserSubscriptionCredits(adminClient, accountUserId);
+  const subscription = await loadUserSubscription(adminClient, accountUserId);
+  const refuseExpiredCreditsToCommonPot = await loadExpiredCreditsPotPreference(
+    adminClient,
+    accountUserId,
+  );
+
   // Fetch credit history on the household account (owner id for linked partners)
   const { data: creditHistory, error: creditError } = await adminClient
     .from("credit")
@@ -415,6 +429,38 @@ async function UserAccountContent({
               totalCredits={totalCredits}
             />
           </div>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Abonnement</CardTitle>
+              <CardDescription>
+                Gestion réservée à l&apos;administration. L&apos;utilisateur peut
+                consulter ces informations sans les modifier.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <AdminUserSubscriptionForm
+                userId={accountUserId}
+                subscription={subscription}
+              />
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Crédits expirés</CardTitle>
+              <CardDescription>
+                Choix du compte pour le sort des crédits non utilisés à
+                l&apos;expiration.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ExpiredCreditsPotPreference
+                userId={accountUserId}
+                refuse={refuseExpiredCreditsToCommonPot}
+              />
+            </CardContent>
+          </Card>
 
           <Card>
             <CardHeader>

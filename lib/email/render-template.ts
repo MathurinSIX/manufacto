@@ -1,16 +1,13 @@
-import type {
-  EmailTemplate,
-  RegistrationEmailVariables,
-} from "@/lib/email/types";
+import type { EmailTemplate } from "@/lib/email/types";
 
 export function renderTemplate(
   template: Pick<EmailTemplate, "subject" | "bodyHtml">,
-  variables: RegistrationEmailVariables,
+  variables: Record<string, string>,
 ) {
   const replaceVariables = (value: string) =>
     value.replace(/\{\{(\w+)\}\}/g, (match, key: string) => {
       if (key in variables) {
-        return variables[key as keyof RegistrationEmailVariables];
+        return variables[key];
       }
       return match;
     });
@@ -21,11 +18,15 @@ export function renderTemplate(
   };
 }
 
-export const SAMPLE_REGISTRATION_VARIABLES: RegistrationEmailVariables = {
+export const SAMPLE_REGISTRATION_VARIABLES: Record<string, string> = {
   user_name: "Marie Dupont",
   activity_name: "Initiation menuiserie",
   session_date: "mercredi 8 juillet 2026",
   session_time: "14:00",
   participant_count: "1",
   account_url: "https://manufacto-marseille.fr/account",
+};
+
+export const SAMPLE_CREDIT_EXPIRY_VARIABLES: Record<string, string> = {
+  user_name: "Marie Dupont",
 };

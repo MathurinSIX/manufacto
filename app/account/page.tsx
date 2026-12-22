@@ -27,6 +27,14 @@ import { HouseholdMembersEditor } from "@/components/household-members-editor";
 import { loadAccountShare } from "@/lib/account-share";
 import { fetchCoursesForListing } from "@/lib/fetch-courses-listing";
 import { AccountPwaHint } from "@/components/account-pwa-hint";
+import { AccountSubscriptionSummary } from "@/components/account-subscription-summary";
+import { ExpiredCreditsPotPreference } from "@/components/expired-credits-pot-preference";
+import { getAdminClient } from "@/lib/square/server";
+import { loadExpiredCreditsPotPreference } from "@/lib/credit-expiry";
+import {
+  loadUserSubscription,
+  syncUserSubscriptionCredits,
+} from "@/lib/user-subscription";
 import { formatCreditRate } from "@/lib/credit-rates";
 import { unstable_noStore } from "next/cache";
 import { Suspense } from "react";
@@ -331,6 +339,9 @@ async function AccountContent() {
       return latestStatus && latestStatus.status === "CANCELLED";
     }) || [];
 
+  await syncUserSubscriptionCredits(getAdminClient(), accountUserId);
+  const subscription = await loadUserSubscription(supabase, accountUserId);
+
   // Fetch credit history
   const { data: creditHistory, error: creditError } = await supabase
     .from("credit")
@@ -452,6 +463,10 @@ async function AccountContent() {
 
   const { getUserLegalCompliance } = await import("@/lib/legal/status");
   const legalStatus = await getUserLegalCompliance(supabase, accountUserId);
+  const refuseExpiredCreditsToCommonPot = await loadExpiredCreditsPotPreference(
+    getAdminClient(),
+    accountUserId,
+  );
 
   return (
     <div className="w-full text-black">
@@ -589,6 +604,14 @@ async function AccountContent() {
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-10 p-5 md:p-7">
+                <AccountSubscriptionSummary subscription={subscription} />
+                <div className="border-t border-black/10 pt-8">
+                  <ExpiredCreditsPotPreference
+                    userId={accountUserId}
+                    refuse={refuseExpiredCreditsToCommonPot}
+                  />
+                </div>
+                <div className="border-t border-black/10 pt-8">
                 <AccountPersonalInfo
                   firstName={
                     typeof user.user_metadata?.first_name === "string"
@@ -606,6 +629,7 @@ async function AccountContent() {
                   imageRights={legalStatus.imageRights}
                   editable
                 />
+                </div>
                 <div className="border-t border-black/10 pt-8">
                   <HouseholdMembersEditor
                     userId={accountUserId}

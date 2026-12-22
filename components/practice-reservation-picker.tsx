@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Calendar as CalendarIcon, CheckCircle2, Loader2 } from "lucide-react";
 
 import {
+  getAccountCreditBalance,
   registerForPracticeReservation,
   registerForSession,
 } from "@/app/account/actions";
@@ -323,8 +324,8 @@ export function PracticeReservationPicker({
       .join(" ")
       .trim();
 
-    const [{ data: creditsData, error }, { data: profile }] = await Promise.all([
-      supabase.from("credit").select("amount").eq("user_id", nextUserId),
+    const [{ credits, error }, { data: profile }] = await Promise.all([
+      getAccountCreditBalance(),
       supabase
         .from("user_profile")
         .select("member_names, child_names")
@@ -357,15 +358,7 @@ export function PracticeReservationPicker({
       return nextUserId;
     }
 
-    setUserCredits(
-      creditsData?.reduce((sum, row) => {
-        const amount =
-          typeof row.amount === "number"
-            ? row.amount
-            : parseFloat(String(row.amount)) || 0;
-        return sum + amount;
-      }, 0) ?? 0,
-    );
+    setUserCredits(credits);
     return nextUserId;
   }, [supabase]);
 

@@ -1,3 +1,4 @@
+import { stampCreditPackExpiryFromLedger } from "@/lib/credit-expiry";
 import { squareLedgerPaymentType } from "@/lib/format-payment-type";
 import {
   getSquareProductByCatalogObjectId,
@@ -194,13 +195,26 @@ async function ensureSquareCreditGrant({
   const supabase = getAdminClient();
   const paymentType = squareLedgerPaymentType(productKind, paymentId);
 
-  const { error: creditError } = await supabase.from("credit").insert({
-    user_id: userId,
-    amount,
-    payment_type: paymentType,
-  });
+  const { data: grantedCredit, error: creditError } = await supabase
+    .from("credit")
+    .insert({
+      user_id: userId,
+      amount,
+      payment_type: paymentType,
+    })
+    .select("id, created_at, payment_type")
+    .maybeSingle();
 
   if (!creditError) {
+    if (grantedCredit) {
+      const stampError = await stampCreditPackExpiryFromLedger(
+        supabase,
+        grantedCredit,
+      );
+      if (stampError) {
+        console.error("Error stamping pack credit expiry:", stampError);
+      }
+    }
     return "inserted";
   }
 

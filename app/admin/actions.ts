@@ -44,7 +44,24 @@ import { loadEmailTemplate } from "@/lib/email/load-email-template";
 import { resolveAccountUserId } from "@/lib/account-share";
 import { getParticipantCount } from "@/lib/participant-count";
 import { mirrorDiscoveryPackToEncadreeRegistration } from "@/lib/discovery-pack-mirror-encadree";
+import {
+  assertCeramiqueCourseEncadreeAvailable,
+  cancelRegistrationsByIds,
+  expandAdminCeramiqueLinkedCancellation,
+  isCeramiqueCourseActivity,
+  isCeramiqueCourseMirrorPayment,
+  loadCeramiqueCourseRegistrationsForUserSession,
+  mirrorCeramiqueCourseRegistrations,
+  rollbackCeramiqueCourseBooking,
+} from "@/lib/ceramique-course-mirror-encadree";
 import { formatReservedMachineLabels } from "@/lib/workshop-machines";
+import {
+  defaultCreditsUsableUntil,
+  loadUserSubscription,
+  stampSubscriptionCreditExpiry,
+  syncAllDueSubscriptionCredits,
+  syncUserSubscriptionCredits,
+} from "@/lib/user-subscription";
 const ASSET_IMAGE_EXTENSIONS = new Set([".jpg", ".jpeg", ".png", ".webp", ".gif"]);
 const ACTIVITY_IMAGE_MIME_TYPES = new Set([
   "image/jpeg",
@@ -738,6 +755,8 @@ export async function getAllUsers() {
     return { error, users: [] };
   }
   
+  await syncAllDueSubscriptionCredits(adminClient);
+
   // Paginate the full credit ledger — a single query is truncated at max_rows (1000),
   // which made most users appear with 0 credits in admin once the ledger grew.
   const { balances: creditsMap, error: creditsError } =
@@ -963,6 +982,7 @@ export async function adjustUserCredits(
   }
 
   if (amount < 0) {
+    await syncUserSubscriptionCredits(adminClient, accountUserId);
     const { total: availableCredits, error: creditsError } =
       await sumCreditsForUser(adminClient, accountUserId);
 
@@ -1808,7 +1828,7 @@ export async function addUserToSession(
 
   const { data: session, error: sessionError } = await adminClient
     .from("session")
-    .select("id, start_ts, end_ts, activity_id, activity:activity_id(type, nb_credits)")
+    .select("id, start_ts, end_ts, activity_id, activity:activity_id(type, name, discipline, nb_credits)")
     .eq("id", sessionId)
     .maybeSingle();
 
@@ -1832,6 +1852,24 @@ export async function addUserToSession(
     ? session.activity[0]
     : session.activity;
   const isPracticeActivity = PRACTICE_ACTIVITY_TYPES.has(activity?.type ?? "");
+
+  if (isCeramiqueCourseActivity(activity)) {
+    const encadreeError = await assertCeramiqueCourseEncadreeAvailable(adminClient, {
+      userId: accountUserId,
+      activity,
+      windows: [
+        {
+          start: new Date(session.start_ts),
+          end: new Date(session.end_ts),
+        },
+      ],
+      participantCount,
+    });
+    if (encadreeError) {
+      return { error: encadreeError, registration: null };
+    }
+  }
+
   const requiredCredits =
     getAdminEnrollmentRequiredCredits(
       toCreditAmount(activity?.nb_credits),
@@ -1842,6 +1880,7 @@ export async function addUserToSession(
   const paymentType = deductCredits && requiredCredits > 0 ? "credits" : "admin";
 
   if (deductCredits && requiredCredits > 0) {
+    await syncUserSubscriptionCredits(adminClient, accountUserId);
     const { total: availableCredits, error: creditsError } =
       await sumCreditsForUser(adminClient, accountUserId);
 
@@ -1896,6 +1935,34 @@ export async function addUserToSession(
   // CONFIRMED status (+ credit deduction) is created by
   // auto_create_registration_status_trigger — do not insert it again.
 
+  if (isCeramiqueCourseActivity(activity)) {
+    const courseRegistrations = await loadCeramiqueCourseRegistrationsForUserSession(
+      adminClient,
+      { userId: accountUserId, sessionId },
+    );
+    const participantNamesFromRow = Array.isArray(data.participant_names)
+      ? (data.participant_names as string[])
+      : companionName
+        ? [companionName]
+        : [];
+    const mirrorError = await mirrorCeramiqueCourseRegistrations(adminClient, {
+      userId: accountUserId,
+      activity,
+      registrations: courseRegistrations.filter(
+        (registration) => registration.id === data.id,
+      ),
+      participantCount,
+      participantNames: participantNamesFromRow,
+      participantEmails: Array.isArray(data.participant_emails)
+        ? (data.participant_emails as string[])
+        : [],
+    });
+    if (mirrorError) {
+      await rollbackCeramiqueCourseBooking(adminClient, [data.id]);
+      return { error: mirrorError, registration: null };
+    }
+  }
+
   if (activity?.type === "pack_decouverte" && session.activity_id) {
     const reservationStart = new Date(data.reserved_start_ts ?? session.start_ts);
     const reservationEnd = new Date(data.reserved_end_ts ?? session.end_ts);
@@ -1936,21 +2003,30 @@ export async function addUserToSession(
 export async function removeUserFromSession(registrationId: string) {
   await checkAdmin();
   const supabase = await createClient();
-  
-  // Cancel the registration by adding a CANCELLED status
-  const { error } = await supabase
-    .from("registration_status")
-    .insert({
-      registration_id: registrationId,
-      status: "CANCELLED",
-    });
-  
+
+  const { data: registration, error: registrationError } = await supabase
+    .from("registration")
+    .select("id, payment_type")
+    .eq("id", registrationId)
+    .maybeSingle();
+
+  if (registrationError || !registration) {
+    return { error: registrationError?.message ?? "Inscription introuvable" };
+  }
+
+  const registrationIds = await expandAdminCeramiqueLinkedCancellation(
+    supabase,
+    registration,
+  );
+  const error = await cancelRegistrationsByIds(supabase, registrationIds);
+
   if (error) {
     console.error("Error removing user from session:", error);
-    return { error: error.message };
+    return { error };
   }
-  
+
   revalidatePath("/admin");
+  revalidatePath("/account");
   return { error: null };
 }
 
@@ -2004,7 +2080,7 @@ export async function moveRegistrationToSession(
   const { data: registration, error: registrationError } = await supabase
     .from("registration")
     .select(
-      "id, user_id, session_id, participant_count, companion_first_names, participant_names, reserved_start_ts, reserved_end_ts, payment_type, session:session_id(id, activity_id, start_ts, end_ts)",
+      "id, user_id, session_id, participant_count, companion_first_names, participant_names, participant_emails, reserved_start_ts, reserved_end_ts, payment_type, session:session_id(id, activity_id, start_ts, end_ts, activity:activity_id(type, name, discipline))",
     )
     .eq("id", registrationId)
     .maybeSingle();
@@ -2023,6 +2099,13 @@ export async function moveRegistrationToSession(
 
   if (latestStatus?.status === "CANCELLED") {
     return { error: "Cette inscription est déjà annulée" };
+  }
+
+  if (isCeramiqueCourseMirrorPayment(registration.payment_type)) {
+    return {
+      error:
+        "Cette réservation est liée à un cours de céramique. Déplacez le cours.",
+    };
   }
 
   const sourceSession = Array.isArray(registration.session)
@@ -2105,6 +2188,28 @@ export async function moveRegistrationToSession(
         Math.max(1, Number(registration.participant_count) || 1),
       );
 
+  const sourceActivity = Array.isArray(sourceSession.activity)
+    ? sourceSession.activity[0]
+    : sourceSession.activity;
+  const shouldRemirrorCeramiqueCourse = isCeramiqueCourseActivity(sourceActivity);
+
+  if (shouldRemirrorCeramiqueCourse) {
+    const encadreeError = await assertCeramiqueCourseEncadreeAvailable(supabase, {
+      userId: registration.user_id,
+      activity: sourceActivity,
+      windows: [
+        {
+          start: new Date(targetSession.start_ts),
+          end: new Date(targetSession.end_ts),
+        },
+      ],
+      participantCount,
+    });
+    if (encadreeError) {
+      return { error: encadreeError };
+    }
+  }
+
   const { error: updateError } = await supabase
     .from("registration")
     .update({
@@ -2120,6 +2225,69 @@ export async function moveRegistrationToSession(
   if (updateError) {
     console.error("Error moving registration:", updateError);
     return { error: updateError.message };
+  }
+
+  if (shouldRemirrorCeramiqueCourse) {
+    const previousMirrorIds = await expandAdminCeramiqueLinkedCancellation(
+      supabase,
+      { id: registrationId, payment_type: registration.payment_type },
+    );
+    const mirrorIdsToCancel = previousMirrorIds.filter((id) => id !== registrationId);
+    const cancelError = await cancelRegistrationsByIds(supabase, mirrorIdsToCancel);
+    if (cancelError) {
+      console.error("Error cancelling previous ceramique course mirrors:", cancelError);
+    }
+
+    const participantNames = Array.isArray(registration.participant_names)
+      ? (registration.participant_names as string[])
+      : nextCompanions;
+    const participantEmails = Array.isArray(registration.participant_emails)
+      ? (registration.participant_emails as string[])
+      : [];
+    const mirrorError = await mirrorCeramiqueCourseRegistrations(supabase, {
+      userId: registration.user_id,
+      activity: sourceActivity,
+      registrations: [
+        {
+          id: registrationId,
+          sessionId: targetSessionId,
+          start: new Date(targetSession.start_ts),
+          end: new Date(targetSession.end_ts),
+        },
+      ],
+      participantCount,
+      participantNames,
+      participantEmails,
+    });
+    if (mirrorError) {
+      await supabase
+        .from("registration")
+        .update({
+          session_id: sourceSession.id,
+          reserved_start_ts: registration.reserved_start_ts,
+          reserved_end_ts: registration.reserved_end_ts,
+          participant_count: registration.participant_count,
+          companion_first_names: registration.companion_first_names,
+          participant_names: registration.participant_names,
+        })
+        .eq("id", registrationId);
+      await mirrorCeramiqueCourseRegistrations(supabase, {
+        userId: registration.user_id,
+        activity: sourceActivity,
+        registrations: [
+          {
+            id: registrationId,
+            sessionId: sourceSession.id,
+            start: new Date(sourceSession.start_ts),
+            end: new Date(sourceSession.end_ts),
+          },
+        ],
+        participantCount: Math.max(1, Number(registration.participant_count) || 1),
+        participantNames,
+        participantEmails,
+      });
+      return { error: mirrorError };
+    }
   }
 
   revalidatePath("/admin");
@@ -3296,4 +3464,362 @@ export async function resetEmailTemplate(templateKey: EmailTemplateKey) {
     error: null,
     template: getDefaultEmailTemplate(templateKey),
   };
+}
+
+export async function getUserSubscriptionForAdmin(userId: string) {
+  await checkAdmin();
+  const adminClient = getAdminClient();
+  const accountUserId = await resolveAccountUserId(adminClient, userId);
+  await syncUserSubscriptionCredits(adminClient, accountUserId);
+  const subscription = await loadUserSubscription(adminClient, accountUserId);
+  return { subscription, accountUserId, error: null };
+}
+
+export async function saveUserSubscription({
+  userId,
+  isActive,
+  startDate,
+  monthlyCredits,
+  creditsUsableUntil,
+}: {
+  userId: string;
+  isActive: boolean;
+  startDate: string | null;
+  monthlyCredits: number;
+  creditsUsableUntil?: string | null;
+}) {
+  const adminUser = await checkAdmin();
+  const adminClient = getAdminClient();
+  const accountUserId = await resolveAccountUserId(adminClient, userId);
+
+  const normalizedStart = startDate?.trim() || null;
+  const credits = Number(monthlyCredits);
+
+  if (isActive) {
+    if (!normalizedStart || !/^\d{4}-\d{2}-\d{2}$/.test(normalizedStart)) {
+      return { error: "Indiquez la date de début de l'abonnement." };
+    }
+    if (!Number.isFinite(credits) || credits <= 0) {
+      return { error: "Indiquez un nombre de crédits mensuels supérieur à 0." };
+    }
+  }
+
+  const existing = await loadUserSubscription(adminClient, accountUserId);
+  const wasActive = Boolean(existing?.is_active);
+  const today = formatParisDate(new Date());
+
+  let usableUntil: string | null = null;
+  let deactivatedAt: string | null = existing?.deactivated_at ?? null;
+
+  if (!isActive && wasActive) {
+    const requested = creditsUsableUntil?.trim() || defaultCreditsUsableUntil(today);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(requested)) {
+      return { error: "Indiquez une date de fin d'utilisation des crédits." };
+    }
+    usableUntil = requested;
+    deactivatedAt = new Date().toISOString();
+  } else if (!isActive) {
+    usableUntil = existing?.credits_usable_until ?? null;
+  }
+
+  const { error: upsertError } = await adminClient.from("user_subscription").upsert({
+    user_id: accountUserId,
+    is_active: isActive,
+    start_date: normalizedStart ?? existing?.start_date ?? null,
+    monthly_credits: Number.isFinite(credits) ? credits : existing?.monthly_credits ?? 0,
+    deactivated_at: isActive ? null : deactivatedAt,
+    credits_usable_until: isActive ? null : usableUntil,
+    updated_at: new Date().toISOString(),
+    updated_by: adminUser.id,
+  });
+
+  if (upsertError) {
+    return { error: upsertError.message };
+  }
+
+  const stampError = await stampSubscriptionCreditExpiry(
+    adminClient,
+    accountUserId,
+    isActive ? null : usableUntil,
+  );
+  if (stampError) {
+    return { error: stampError };
+  }
+
+  await syncUserSubscriptionCredits(adminClient, accountUserId);
+
+  revalidatePath("/admin");
+  revalidatePath(`/admin/users/${userId}`);
+  revalidatePath(`/admin/users/${accountUserId}`);
+  revalidatePath("/account");
+  return { error: null };
+}
+
+function userDisplayName(user: {
+  email?: string | null;
+  user_metadata?: { first_name?: string; last_name?: string };
+}) {
+  const first = user.user_metadata?.first_name?.trim() ?? "";
+  const last = user.user_metadata?.last_name?.trim() ?? "";
+  const full = [first, last].filter(Boolean).join(" ");
+  return full || user.email || "Utilisateur";
+}
+
+export async function getCommonPotDashboard() {
+  await checkAdmin();
+  const adminClient = getAdminClient();
+  await syncAllDueSubscriptionCredits(adminClient);
+
+  const { users, error: usersError } = await listAllAuthUsers(adminClient);
+  if (usersError) {
+    return { error: usersError, dashboard: null };
+  }
+
+  const usersById = new Map(
+    users.map((user) => [
+      user.id,
+      {
+        firstName: user.user_metadata?.first_name?.trim() || "",
+        lastName: user.user_metadata?.last_name?.trim() || "",
+        email: user.email ?? "",
+        displayName: userDisplayName(user),
+      },
+    ]),
+  );
+
+  const { data: potRows, error: potError } = await fetchAllSupabaseRows<{
+    user_id: string;
+    amount: number | string | null;
+    expires_at: string | null;
+    created_at: string;
+  }>(async ({ from, to }) => {
+    const { data, error } = await adminClient
+      .from("credit_common_pot")
+      .select("user_id, amount, expires_at, created_at")
+      .order("created_at", { ascending: false })
+      .range(from, to);
+    return { data, error };
+  });
+
+  if (potError) {
+    return { error: potError, dashboard: null };
+  }
+
+  const { data: redistributionRows, error: redistributionError } =
+    await fetchAllSupabaseRows<{
+      id: string;
+      beneficiary_user_id: string;
+      amount: number | string | null;
+      created_at: string;
+    }>(async ({ from, to }) => {
+      const { data, error } = await adminClient
+        .from("credit_common_pot_redistribution")
+        .select("id, beneficiary_user_id, amount, created_at")
+        .order("created_at", { ascending: false })
+        .range(from, to);
+      return { data, error };
+    });
+
+  if (redistributionError) {
+    return { error: redistributionError, dashboard: null };
+  }
+
+  const { data: depositRows, error: depositError } = await fetchAllSupabaseRows<{
+    id: string;
+    amount: number | string | null;
+    created_by: string | null;
+    created_at: string;
+  }>(async ({ from, to }) => {
+    const { data, error } = await adminClient
+      .from("credit_common_pot_deposit")
+      .select("id, amount, created_by, created_at")
+      .order("created_at", { ascending: false })
+      .range(from, to);
+    return { data, error };
+  });
+
+  if (depositError) {
+    return { error: depositError, dashboard: null };
+  }
+
+  const { data: expiryRows, error: expiryError } = await fetchAllSupabaseRows<{
+    user_id: string;
+    amount: number | string | null;
+    payment_type: string;
+  }>(async ({ from, to }) => {
+    const { data, error } = await adminClient
+      .from("credit")
+      .select("user_id, amount, payment_type")
+      .or(
+        "payment_type.like.credit_expiry:%,payment_type.like.credit_common_pot:%,payment_type.like.subscription_expiry:%",
+      )
+      .order("id", { ascending: true })
+      .range(from, to);
+    return { data, error };
+  });
+
+  if (expiryError) {
+    return { error: expiryError, dashboard: null };
+  }
+
+  const historyByUser = new Map<
+    string,
+    { expiredCredits: number; transferredCredits: number }
+  >();
+
+  const ensureHistory = (userId: string) => {
+    const current = historyByUser.get(userId) ?? {
+      expiredCredits: 0,
+      transferredCredits: 0,
+    };
+    historyByUser.set(userId, current);
+    return current;
+  };
+
+  for (const row of expiryRows) {
+    const amount = Math.abs(toCreditAmount(row.amount));
+    if (amount <= 0) continue;
+    ensureHistory(row.user_id).expiredCredits += amount;
+  }
+
+  for (const row of potRows) {
+    ensureHistory(row.user_id).transferredCredits += toCreditAmount(row.amount);
+  }
+
+  const recoveredCredits = potRows.reduce(
+    (sum, row) => sum + toCreditAmount(row.amount),
+    0,
+  );
+  const adminAddedCredits = depositRows.reduce(
+    (sum, row) => sum + toCreditAmount(row.amount),
+    0,
+  );
+  const redistributedCredits = redistributionRows.reduce(
+    (sum, row) => sum + toCreditAmount(row.amount),
+    0,
+  );
+
+  return {
+    error: null,
+    dashboard: {
+      recoveredCredits,
+      adminAddedCredits,
+      redistributedCredits,
+      availableCredits:
+        recoveredCredits + adminAddedCredits - redistributedCredits,
+      userHistory: [...historyByUser.entries()]
+        .map(([userId, history]) => {
+          const user = usersById.get(userId);
+          return {
+            userId,
+            firstName: user?.firstName || "",
+            lastName: user?.lastName || "",
+            email: user?.email || "",
+            displayName: user?.displayName || "Utilisateur",
+            expiredCredits: history.expiredCredits,
+            transferredCredits: history.transferredCredits,
+          };
+        })
+        .sort((a, b) => b.expiredCredits - a.expiredCredits),
+      redistributions: redistributionRows.map((row) => {
+        const user = usersById.get(row.beneficiary_user_id);
+        return {
+          id: row.id,
+          userId: row.beneficiary_user_id,
+          firstName: user?.firstName || "",
+          lastName: user?.lastName || "",
+          email: user?.email || "",
+          displayName: user?.displayName || "Utilisateur",
+          amount: toCreditAmount(row.amount),
+          createdAt: row.created_at,
+        };
+      }),
+      adminDeposits: depositRows.map((row) => {
+        const admin = row.created_by ? usersById.get(row.created_by) : null;
+        return {
+          id: row.id,
+          amount: toCreditAmount(row.amount),
+          createdAt: row.created_at,
+          createdByName: admin?.displayName || "Admin",
+        };
+      }),
+    },
+  };
+}
+
+export async function listUsersForCommonPot() {
+  await checkAdmin();
+  const adminClient = getAdminClient();
+  const { users, error } = await listAllAuthUsers(adminClient);
+  if (error) {
+    return { error, users: [] };
+  }
+
+  return {
+    error: null,
+    users: users.map((user) => ({
+      id: user.id,
+      email: user.email ?? "",
+      firstName: user.user_metadata?.first_name?.trim() || "",
+      lastName: user.user_metadata?.last_name?.trim() || "",
+      displayName: userDisplayName(user),
+    })),
+  };
+}
+
+export async function reattributeCommonPotCredits({
+  userId,
+  amount,
+}: {
+  userId: string;
+  amount: number;
+}) {
+  const adminUser = await checkAdmin();
+  const adminClient = getAdminClient();
+  const credits = Number(amount);
+
+  if (!UUID_RE.test(userId)) {
+    return { error: "Utilisateur invalide" };
+  }
+  if (!Number.isFinite(credits) || credits <= 0) {
+    return { error: "Indiquez un nombre de crédits supérieur à 0." };
+  }
+
+  const accountUserId = await resolveAccountUserId(adminClient, userId);
+  const { error } = await adminClient.rpc("reattribute_common_pot_credits", {
+    p_beneficiary_user_id: accountUserId,
+    p_amount: credits,
+    p_admin_id: adminUser.id,
+  });
+
+  if (error) {
+    return { error: error.message };
+  }
+
+  revalidatePath("/admin");
+  revalidatePath(`/admin/users/${accountUserId}`);
+  revalidatePath("/account");
+  return { error: null };
+}
+
+export async function addCommonPotCredits({ amount }: { amount: number }) {
+  const adminUser = await checkAdmin();
+  const adminClient = getAdminClient();
+  const credits = Number(amount);
+
+  if (!Number.isFinite(credits) || credits <= 0) {
+    return { error: "Indiquez un nombre de crédits supérieur à 0." };
+  }
+
+  const { error } = await adminClient.rpc("add_common_pot_credits", {
+    p_amount: credits,
+    p_admin_id: adminUser.id,
+  });
+
+  if (error) {
+    return { error: error.message };
+  }
+
+  revalidatePath("/admin");
+  return { error: null };
 }

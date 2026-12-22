@@ -48,7 +48,7 @@ export async function getCurrentLegalDocuments(
 }
 
 const PROFILE_COLUMNS =
-  "user_id, phone, address, birth_date, emergency_contact_name, emergency_contact_phone, insurance_company, insurance_policy_number, image_rights, admin_notes, member_names, child_names";
+  "user_id, phone, address, birth_date, emergency_contact_name, emergency_contact_phone, insurance_company, insurance_policy_number, image_rights, admin_notes, member_names, child_names, refuse_expired_credits_to_common_pot";
 
 const ACCEPTANCE_COLUMNS =
   "id, user_id, legal_document_id, typed_name, signature_path, channel, collected_by, accepted_at";

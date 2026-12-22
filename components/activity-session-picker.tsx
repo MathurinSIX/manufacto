@@ -38,7 +38,11 @@ import {
 } from "@/components/reservation-modal";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
-import { cancelRegistration, registerForSession } from "@/app/account/actions";
+import {
+  cancelRegistration,
+  getAccountCreditBalance,
+  registerForSession,
+} from "@/app/account/actions";
 import {
   getParticipantCount,
   maxSelectableCount,
@@ -368,8 +372,8 @@ export function ActivitySessionPicker({
       .join(" ")
       .trim();
 
-    const [{ data: creditsData, error }, { data: profile }] = await Promise.all([
-      supabase.from("credit").select("amount").eq("user_id", nextUserId),
+    const [{ credits, error }, { data: profile }] = await Promise.all([
+      getAccountCreditBalance(),
       supabase
         .from("user_profile")
         .select("member_names, child_names")
@@ -402,22 +406,7 @@ export function ActivitySessionPicker({
       return nextUserId;
     }
 
-    if (creditsData && Array.isArray(creditsData)) {
-      const totalCredits = creditsData.reduce((sum, row) => {
-        let amount = 0;
-        if (row.amount != null) {
-          if (typeof row.amount === "number") {
-            amount = row.amount;
-          } else if (typeof row.amount === "string") {
-            amount = parseFloat(row.amount) || 0;
-          }
-        }
-        return sum + amount;
-      }, 0);
-      setUserCredits(totalCredits);
-    } else {
-      setUserCredits(0);
-    }
+    setUserCredits(credits);
 
     return nextUserId;
   }, [supabase]);

@@ -1,6 +1,7 @@
 export const EMAIL_TEMPLATE_KEYS = [
   "registration_confirmation",
   "registration_reminder",
+  "credit_expiry_reminder",
 ] as const;
 
 export type EmailTemplateKey = (typeof EMAIL_TEMPLATE_KEYS)[number];

@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { createClient as createAdminClient } from "@supabase/supabase-js";
 import { getPasswordSetupRedirectUrl } from "@/lib/auth-redirect";
+import { stampCreditPackExpiryFromLedger } from "@/lib/credit-expiry";
 import { squareLedgerPaymentType } from "@/lib/format-payment-type";
 import {
   INCLUDED_SERIES_PAYMENT,
@@ -16,6 +17,13 @@ import {
 } from "@/lib/square/subscriptions";
 import type { SquareProduct } from "@/lib/square/products";
 import { mirrorDiscoveryPackToEncadreeRegistration } from "@/lib/discovery-pack-mirror-encadree";
+import {
+  assertCeramiqueCourseEncadreeForSession,
+  isCeramiqueCourseActivity,
+  loadCeramiqueCourseRegistrationsForUserSession,
+  mirrorCeramiqueCourseRegistrations,
+  rollbackCeramiqueCourseBooking,
+} from "@/lib/ceramique-course-mirror-encadree";
 import { notifyRegistrationConfirmed } from "@/lib/email/registration-emails";
 import {
   clampParticipantCount,
@@ -1634,13 +1642,19 @@ async function registerUserForCourseSession({
 
   const { data: session, error: sessionError } = await supabase
     .from("session")
-    .select("id, start_ts, end_ts, max_registrations, session_group_id, activity_id")
+    .select(
+      "id, start_ts, end_ts, max_registrations, session_group_id, activity_id, activity:activity_id(type, name, discipline)",
+    )
     .eq("id", sessionId)
     .maybeSingle();
 
   if (sessionError || !session) {
     throw new Error(sessionError?.message ?? "Session introuvable");
   }
+
+  const courseActivity = Array.isArray(session.activity)
+    ? session.activity[0]
+    : session.activity;
 
   const reservationStart = reservation?.start
     ? new Date(reservation.start)
@@ -1776,6 +1790,23 @@ async function registerUserForCourseSession({
     activeRegistrations.some((registration) => registration.user_id === userId)
   ) {
     await enrollRemainingSeriesParts();
+    if (isCeramiqueCourseActivity(courseActivity)) {
+      const courseRegistrations = await loadCeramiqueCourseRegistrationsForUserSession(
+        supabase,
+        { userId, sessionId },
+      );
+      const mirrorError = await mirrorCeramiqueCourseRegistrations(supabase, {
+        userId,
+        activity: courseActivity,
+        registrations: courseRegistrations,
+        participantCount,
+        participantNames,
+        participantEmails,
+      });
+      if (mirrorError) {
+        throw new Error(mirrorError);
+      }
+    }
     return { alreadyRegistered: true };
   }
 
@@ -1824,6 +1855,17 @@ async function registerUserForCourseSession({
     throw new Error("Cette session est complète");
   }
 
+  if (!isPracticeReservation && isCeramiqueCourseActivity(courseActivity)) {
+    const encadreeError = await assertCeramiqueCourseEncadreeForSession(supabase, {
+      sessionId,
+      userId,
+      participantCount,
+    });
+    if (encadreeError) {
+      throw new Error(encadreeError);
+    }
+  }
+
   const paymentType = squarePaymentId
     ? `square:${squarePaymentId}`
     : "square";
@@ -1851,6 +1893,28 @@ async function registerUserForCourseSession({
 
   if (!isPracticeReservation && session.session_group_id) {
     await enrollRemainingSeriesParts();
+  }
+
+  if (!isPracticeReservation && isCeramiqueCourseActivity(courseActivity)) {
+    const courseRegistrations = await loadCeramiqueCourseRegistrationsForUserSession(
+      supabase,
+      { userId, sessionId },
+    );
+    const mirrorError = await mirrorCeramiqueCourseRegistrations(supabase, {
+      userId,
+      activity: courseActivity,
+      registrations: courseRegistrations,
+      participantCount,
+      participantNames,
+      participantEmails,
+    });
+    if (mirrorError) {
+      await rollbackCeramiqueCourseBooking(
+        supabase,
+        courseRegistrations.map((registration) => registration.id),
+      );
+      throw new Error(mirrorError);
+    }
   }
 
   void mirrorDiscoveryPackToEncadreeRegistration(supabase, {
@@ -2238,18 +2302,33 @@ export async function fulfillSquarePurchase({
       ? claimedPurchase.credits
       : Number(claimedPurchase.credits) || product?.credits;
 
-  const { error: creditError } = await supabase.from("credit").insert({
-    user_id: claimedPurchase.user_id,
-    amount: creditAmount,
-    payment_type: squareLedgerPaymentType(
-      product?.kind ?? "credit_pack",
-      resolvedPaymentId,
-    ),
-  });
+  const paymentType = squareLedgerPaymentType(
+    product?.kind ?? "credit_pack",
+    resolvedPaymentId,
+  );
+  const { data: grantedCredit, error: creditError } = await supabase
+    .from("credit")
+    .insert({
+      user_id: claimedPurchase.user_id,
+      amount: creditAmount,
+      payment_type: paymentType,
+    })
+    .select("id, created_at, payment_type")
+    .maybeSingle();
 
   if (creditError && creditError.code !== "23505") {
     console.error("Error fulfilling Square purchase:", creditError);
     throw creditError;
+  }
+
+  if (grantedCredit) {
+    const stampError = await stampCreditPackExpiryFromLedger(
+      supabase,
+      grantedCredit,
+    );
+    if (stampError) {
+      console.error("Error stamping pack credit expiry:", stampError);
+    }
   }
 
   const fulfilledAt = new Date().toISOString();

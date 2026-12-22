@@ -76,7 +76,15 @@ export function CreditHistoryItem({
           ? "Square - découverte"
           : paymentType === "admin"
             ? "Admin (manuel)"
-            : null;
+            : paymentType?.startsWith("credit_common_pot:") ||
+                paymentType?.startsWith("common_pot:")
+              ? "Pot commun"
+              : paymentType?.startsWith("credit_expiry:") ||
+                  paymentType?.startsWith("subscription_expiry:")
+                ? "Expiration"
+                : paymentType?.startsWith("subscription:")
+                  ? "Abonnement"
+                  : null;
 
   return (
     <div className="flex items-start justify-between p-4 border rounded-lg">

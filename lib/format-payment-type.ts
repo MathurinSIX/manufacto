@@ -33,5 +33,26 @@ export function formatPaymentTypeLabel(paymentType: string): string {
   if (paymentType === "gift_card" || paymentType.startsWith("gift_card:")) {
     return "Carte cadeau";
   }
+  if (
+    paymentType.startsWith("credit_common_pot:") ||
+    paymentType.startsWith("common_pot:")
+  ) {
+    return "Pot commun";
+  }
+  if (
+    paymentType.startsWith("credit_expiry:") ||
+    paymentType.startsWith("subscription_expiry:")
+  ) {
+    return "Expiration";
+  }
+  if (paymentType.startsWith("subscription:")) {
+    return "Abonnement";
+  }
+  if (paymentType.startsWith("ceramique_course_mirror:")) {
+    return "Lié au cours céramique";
+  }
+  if (paymentType.startsWith("discovery_pack_mirror:")) {
+    return "Lié au pack découverte";
+  }
   return paymentType;
 }

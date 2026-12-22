@@ -143,6 +143,30 @@ export function addParisCalendarDays(date: string, days: number): string {
   return formatParisDate(new Date(anchor.getTime() + days * 24 * HOUR_MS));
 }
 
+function daysInParisMonth(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+/** Adds calendar months, clamping the day to the last day of the target month. */
+export function addParisCalendarMonths(date: string, months: number): string {
+  const [year, month, day] = date.split("-").map(Number);
+  const totalMonths = year * 12 + (month - 1) + months;
+  const nextYear = Math.floor(totalMonths / 12);
+  const nextMonth = (totalMonths % 12) + 1;
+  const nextDay = Math.min(day, daysInParisMonth(nextYear, nextMonth));
+  return `${nextYear}-${String(nextMonth).padStart(2, "0")}-${String(nextDay).padStart(2, "0")}`;
+}
+
+export function parisAnniversaryDate(
+  startDate: string,
+  year: number,
+  month: number,
+): string {
+  const startDay = Number(startDate.slice(8, 10));
+  const day = Math.min(startDay, daysInParisMonth(year, month));
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
 export function getParisMondayDate(anchor: Date = new Date()): string {
   const today = formatParisDate(anchor);
   const weekday = getParisWeekdayIndex(parseParisDateTime(today, "12:00"));

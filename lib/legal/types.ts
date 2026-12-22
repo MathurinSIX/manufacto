@@ -28,6 +28,7 @@ export type UserProfileRow = {
   insurance_policy_number: string | null;
   image_rights: boolean | null;
   admin_notes: string | null;
+  refuse_expired_credits_to_common_pot?: boolean | null;
   /** Adult household members (incl. account holder), display names. */
   member_names?: string[] | null;
   /** Children linked to the household. */

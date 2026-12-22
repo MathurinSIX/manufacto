@@ -13,6 +13,7 @@ import { AdminNewsletterTab } from "@/components/admin-newsletter-tab";
 import { AdminSquareTab } from "@/components/admin-square-tab";
 import { AdminEmailsTab } from "@/components/admin-emails-tab";
 import { AdminTodayTab } from "@/components/admin-today-tab";
+import { AdminCommonPotTab } from "@/components/admin-common-pot-tab";
 
 const validTabs = [
   "today",
@@ -24,6 +25,7 @@ const validTabs = [
   "newsletter",
   "square",
   "emails",
+  "common-pot",
 ];
 
 type CoursesSubTab = "cours" | "sessions";
@@ -317,7 +319,7 @@ export function AdminTabsWrapper() {
 
   return (
     <Tabs value={activeTab} onValueChange={handleTabChange} className="w-full">
-      <TabsList className="grid h-auto w-full grid-cols-2 rounded-[14px] bg-[#f2f2f2] p-1 text-black/60 md:grid-cols-3 lg:grid-cols-9">
+      <TabsList className="grid h-auto w-full grid-cols-2 rounded-[14px] bg-[#f2f2f2] p-1 text-black/60 md:grid-cols-3 lg:grid-cols-5 xl:grid-cols-10">
         <TabsTrigger
           value="today"
           className="rounded-[11px] py-2 text-sm font-semibold data-[state=active]:bg-white data-[state=active]:text-[#4a56dd] data-[state=active]:shadow-sm"
@@ -372,6 +374,12 @@ export function AdminTabsWrapper() {
         >
           e-mails
         </TabsTrigger>
+        <TabsTrigger
+          value="common-pot"
+          className="rounded-[11px] py-2 text-sm font-semibold data-[state=active]:bg-white data-[state=active]:text-[#4a56dd] data-[state=active]:shadow-sm"
+        >
+          pot commun
+        </TabsTrigger>
       </TabsList>
       <TabsContent value="today" className="mt-6">
         <AdminTodayTab />
@@ -423,16 +431,16 @@ export function AdminTabsWrapper() {
         >
           <TabsList className="mb-6 grid h-auto w-full max-w-md grid-cols-2 rounded-[14px] bg-[#f2f2f2] p-1 text-black/60">
             <TabsTrigger
-              value="pratique-libre"
-              className="rounded-[11px] py-2 text-sm font-semibold data-[state=active]:bg-white data-[state=active]:text-[#4a56dd] data-[state=active]:shadow-sm"
-            >
-              pratique libre
-            </TabsTrigger>
-            <TabsTrigger
               value="sessions"
               className="rounded-[11px] py-2 text-sm font-semibold data-[state=active]:bg-white data-[state=active]:text-[#4a56dd] data-[state=active]:shadow-sm"
             >
               sessions
+            </TabsTrigger>
+            <TabsTrigger
+              value="pratique-libre"
+              className="rounded-[11px] py-2 text-sm font-semibold data-[state=active]:bg-white data-[state=active]:text-[#4a56dd] data-[state=active]:shadow-sm"
+            >
+              pratique libre
             </TabsTrigger>
           </TabsList>
           <TabsContent value="pratique-libre" className="mt-0">
@@ -485,6 +493,9 @@ export function AdminTabsWrapper() {
       </TabsContent>
       <TabsContent value="emails" className="mt-6">
         <AdminEmailsTab />
+      </TabsContent>
+      <TabsContent value="common-pot" className="mt-6">
+        <AdminCommonPotTab />
       </TabsContent>
     </Tabs>
   );

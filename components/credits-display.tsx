@@ -2,6 +2,8 @@ import { createClient } from "@/lib/supabase/server";
 import { CreditsDisplayClient } from "./credits-display-client";
 import { unstable_noStore } from "next/cache";
 import { resolveAccountUserId } from "@/lib/account-share";
+import { getAdminClient } from "@/lib/square/server";
+import { syncUserSubscriptionCredits } from "@/lib/user-subscription";
 
 export async function CreditsDisplay() {
   unstable_noStore();
@@ -14,6 +16,7 @@ export async function CreditsDisplay() {
 
   if (user?.id) {
     const accountUserId = await resolveAccountUserId(supabase, user.id);
+    await syncUserSubscriptionCredits(getAdminClient(), accountUserId);
     // Fetch all credits for the user and sum the amount
     const { data: creditsData, error } = await supabase
       .from("credit")

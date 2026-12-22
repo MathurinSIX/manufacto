@@ -24,12 +24,24 @@ import { getUserLegalCompliance,
   legalDocsRequiredError,
 } from "@/lib/legal/status";
 import { resolveAccountUserId } from "@/lib/account-share";
+import { saveExpiredCreditsPotPreference as persistExpiredCreditsPotPreference } from "@/lib/credit-expiry";
+import { syncUserSubscriptionCredits } from "@/lib/user-subscription";
 import {
   INCLUDED_SERIES_PAYMENT,
   bookableSeriesParts,
   listSeriesSessions,
   type SeriesSession,
 } from "@/lib/course-session-series";
+import {
+  assertCeramiqueCourseEncadreeAvailable,
+  cancelRegistrationsByIds,
+  courseRegistrationIdFromCeramiqueMirror,
+  isCeramiqueCourseActivity,
+  listActiveCeramiqueCourseMirrorIds,
+  loadCeramiqueCourseRegistrationsForUserSession,
+  mirrorCeramiqueCourseRegistrations,
+  rollbackCeramiqueCourseBooking,
+} from "@/lib/ceramique-course-mirror-encadree";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -220,7 +232,7 @@ export async function registerForSession(
   const { data: session, error: sessionError } = await supabase
     .from("session")
     .select(
-      "id, start_ts, end_ts, max_registrations, session_group_id, activity:activity_id(id, name, nb_credits, price, type)",
+      "id, start_ts, end_ts, max_registrations, session_group_id, activity:activity_id(id, name, nb_credits, price, type, discipline)",
     )
     .eq("id", sessionId)
     .maybeSingle();
@@ -411,6 +423,24 @@ export async function registerForSession(
     }
   }
 
+  if (!isPracticeActivity && isCeramiqueCourseActivity(activity)) {
+    const encadreeError = await assertCeramiqueCourseEncadreeAvailable(
+      getAdminClient(),
+      {
+        userId: accountUserId,
+        activity,
+        windows: seriesSessions.map((part) => ({
+          start: new Date(part.start_ts),
+          end: new Date(part.end_ts),
+        })),
+        participantCount,
+      },
+    );
+    if (encadreeError) {
+      return { error: encadreeError, registrationId: null };
+    }
+  }
+
   const durationHours =
     isPracticeActivity && reservationStart && reservationEnd
       ? (reservationEnd.getTime() - reservationStart.getTime()) / (60 * 60 * 1000)
@@ -450,6 +480,7 @@ export async function registerForSession(
 
   if (paymentType === "credits") {
     if (requiredCredits > 0) {
+      await syncUserSubscriptionCredits(getAdminClient(), accountUserId);
       const { data: credits, error: creditsError } = await supabase
         .from("credit")
         .select("amount")
@@ -546,6 +577,29 @@ export async function registerForSession(
         error: "Votre inscription n'a pas pu être enregistrée.",
         registrationId: null,
       };
+    }
+  }
+
+  if (!isPracticeActivity && isCeramiqueCourseActivity(activity)) {
+    const adminClient = getAdminClient();
+    const courseRegistrations = await loadCeramiqueCourseRegistrationsForUserSession(
+      adminClient,
+      { userId: accountUserId, sessionId },
+    );
+    const mirrorError = await mirrorCeramiqueCourseRegistrations(adminClient, {
+      userId: accountUserId,
+      activity,
+      registrations: courseRegistrations,
+      participantCount,
+      participantNames,
+      participantEmails,
+    });
+    if (mirrorError) {
+      await rollbackCeramiqueCourseBooking(
+        adminClient,
+        courseRegistrations.map((registration) => registration.id),
+      );
+      return { error: mirrorError, registrationId: null };
     }
   }
 
@@ -911,6 +965,7 @@ export async function registerForPracticeReservation(
 
   if (paymentType === "credits") {
     if (requiredCredits > 0) {
+      await syncUserSubscriptionCredits(getAdminClient(), accountUserId);
       const { data: credits, error: creditsError } = await supabase
         .from("credit")
         .select("amount")
@@ -1040,7 +1095,7 @@ export async function cancelRegistration(registrationId: string) {
 
   const accountUserId = await resolveAccountUserId(supabase, user.id);
 
-  const { data: registration, error: regError } = await supabase
+  const { data: requestedRegistration, error: regError } = await supabase
     .from("registration")
     .select(
       "id, user_id, payment_type, reserved_start_ts, session:session_id(id, start_ts, session_group_id)",
@@ -1063,8 +1118,29 @@ export async function cancelRegistration(registrationId: string) {
     return { error: "Réservation introuvable" };
   }
 
-  if (!registration) {
+  if (!requestedRegistration) {
     return { error: "Réservation introuvable" };
+  }
+
+  const linkedCourseRegistrationId = courseRegistrationIdFromCeramiqueMirror(
+    requestedRegistration.payment_type,
+  );
+  let registration = requestedRegistration;
+
+  if (linkedCourseRegistrationId) {
+    const { data: courseRegistration, error: courseError } = await supabase
+      .from("registration")
+      .select(
+        "id, user_id, payment_type, reserved_start_ts, session:session_id(id, start_ts, session_group_id)",
+      )
+      .eq("id", linkedCourseRegistrationId)
+      .eq("user_id", accountUserId)
+      .maybeSingle();
+
+    if (courseError || !courseRegistration) {
+      return { error: "Réservation introuvable" };
+    }
+    registration = courseRegistration;
   }
 
   const session = Array.isArray(registration.session)
@@ -1159,14 +1235,19 @@ export async function cancelRegistration(registrationId: string) {
     }
   }
 
-  const { error: statusError } = await supabase
-    .from("registration_status")
-    .insert(
-      registrationsToCancel.map((row) => ({
-        registration_id: row.id,
-        status: "CANCELLED",
-      })),
-    );
+  const mirrorIds = await listActiveCeramiqueCourseMirrorIds(
+    getAdminClient(),
+    registrationsToCancel.map((row) => row.id),
+  );
+  const registrationIdsToCancel = [
+    ...registrationsToCancel.map((row) => row.id),
+    ...mirrorIds,
+  ];
+
+  const statusError = await cancelRegistrationsByIds(
+    getAdminClient(),
+    registrationIdsToCancel,
+  );
 
   if (statusError) {
     console.error("Error cancelling registration:", statusError);
@@ -1295,6 +1376,82 @@ export async function cancelSubscriptionPurchase(purchaseId: string) {
 
   revalidatePath("/account");
   return { success: true };
+}
+
+export async function getAccountCreditBalance() {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return { credits: 0, error: "Non authentifié" };
+  }
+
+  const accountUserId = await resolveAccountUserId(supabase, user.id);
+  await syncUserSubscriptionCredits(getAdminClient(), accountUserId);
+
+  const { data: credits, error } = await supabase
+    .from("credit")
+    .select("amount")
+    .eq("user_id", accountUserId);
+
+  if (error) {
+    return { credits: 0, error: error.message };
+  }
+
+  const total =
+    credits?.reduce((sum, credit) => {
+      const amount =
+        typeof credit.amount === "number"
+          ? credit.amount
+          : parseFloat(String(credit.amount)) || 0;
+      return sum + amount;
+    }, 0) ?? 0;
+
+  return { credits: total, error: null };
+}
+
+export async function saveExpiredCreditsPotPreference({
+  userId,
+  refuse,
+}: {
+  userId: string;
+  refuse: boolean;
+}) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return { error: "Non authentifié" };
+  }
+
+  const isAdmin = user.app_metadata?.role === "admin";
+  const accountUserId = await resolveAccountUserId(supabase, user.id);
+  const targetUserId = isAdmin ? userId : accountUserId;
+
+  if (!isAdmin && userId !== accountUserId && userId !== user.id) {
+    return { error: "Non autorisé" };
+  }
+
+  const adminClient = getAdminClient();
+  const resolvedTargetId = await resolveAccountUserId(adminClient, targetUserId);
+  const error = await persistExpiredCreditsPotPreference(
+    adminClient,
+    resolvedTargetId,
+    refuse,
+  );
+
+  if (error) {
+    return { error };
+  }
+
+  revalidatePath("/account");
+  revalidatePath(`/admin/users/${userId}`);
+  revalidatePath(`/admin/users/${resolvedTargetId}`);
+  return { error: null };
 }
 
 

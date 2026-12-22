@@ -8,7 +8,11 @@ import {
   resetEmailTemplate,
   saveEmailTemplate,
 } from "@/app/admin/actions";
-import { renderTemplate, SAMPLE_REGISTRATION_VARIABLES } from "@/lib/email/render-template";
+import {
+  renderTemplate,
+  SAMPLE_CREDIT_EXPIRY_VARIABLES,
+  SAMPLE_REGISTRATION_VARIABLES,
+} from "@/lib/email/render-template";
 import type { EmailTemplate, EmailTemplateKey } from "@/lib/email/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,9 +23,16 @@ import { Textarea } from "@/components/ui/textarea";
 const TEMPLATE_LABELS: Record<EmailTemplateKey, string> = {
   registration_confirmation: "Confirmation d'inscription",
   registration_reminder: "Rappel (J-1)",
+  credit_expiry_reminder: "Rappel expiration",
 };
 
-const TEMPLATE_VARIABLES = [
+const TEMPLATE_TAB_LABELS: Record<EmailTemplateKey, string> = {
+  registration_confirmation: "confirmation",
+  registration_reminder: "rappel J-1",
+  credit_expiry_reminder: "rappel expiration",
+};
+
+const REGISTRATION_TEMPLATE_VARIABLES = [
   { key: "user_name", description: "Nom du participant" },
   { key: "activity_name", description: "Nom du cours" },
   { key: "session_date", description: "Date de la session" },
@@ -29,6 +40,16 @@ const TEMPLATE_VARIABLES = [
   { key: "participant_count", description: "Nombre de participants" },
   { key: "account_url", description: "Lien vers l'espace personnel" },
 ] as const;
+
+const CREDIT_EXPIRY_TEMPLATE_VARIABLES = [
+  { key: "user_name", description: "Nom de l'utilisateur" },
+] as const;
+
+const EMAIL_TEMPLATE_ORDER: EmailTemplateKey[] = [
+  "registration_confirmation",
+  "registration_reminder",
+  "credit_expiry_reminder",
+];
 
 type DraftState = Record<EmailTemplateKey, { subject: string; bodyHtml: string }>;
 
@@ -86,7 +107,12 @@ export function AdminEmailsTab() {
       return { subject: "", html: "" };
     }
 
-    return renderTemplate(activeDraft, SAMPLE_REGISTRATION_VARIABLES);
+    return renderTemplate(
+      activeDraft,
+      activeKey === "credit_expiry_reminder"
+        ? SAMPLE_CREDIT_EXPIRY_VARIABLES
+        : SAMPLE_REGISTRATION_VARIABLES,
+    );
   }, [activeDraft]);
 
   const updateDraft = (
@@ -176,9 +202,9 @@ export function AdminEmailsTab() {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-xl font-semibold">E-mails d&apos;inscription aux cours</h2>
+        <h2 className="text-xl font-semibold">E-mails automatiques</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Personnalisez les e-mails envoyés automatiquement lors d&apos;une inscription et la veille du cours.
+          Personnalisez les e-mails envoyés automatiquement lors d&apos;une inscription, la veille du cours et un mois avant l&apos;expiration des crédits.
         </p>
       </div>
 
@@ -190,25 +216,26 @@ export function AdminEmailsTab() {
         onValueChange={(value) => setActiveKey(value as EmailTemplateKey)}
         className="w-full"
       >
-        <TabsList className="mb-6 grid h-auto w-full max-w-xl grid-cols-2 rounded-[14px] bg-[#f2f2f2] p-1 text-black/60">
-          <TabsTrigger
-            value="registration_confirmation"
-            className="rounded-[11px] py-2 text-sm font-semibold data-[state=active]:bg-white data-[state=active]:text-[#4a56dd] data-[state=active]:shadow-sm"
-          >
-            confirmation
-          </TabsTrigger>
-          <TabsTrigger
-            value="registration_reminder"
-            className="rounded-[11px] py-2 text-sm font-semibold data-[state=active]:bg-white data-[state=active]:text-[#4a56dd] data-[state=active]:shadow-sm"
-          >
-            rappel J-1
-          </TabsTrigger>
+        <TabsList className="mb-6 grid h-auto w-full max-w-2xl grid-cols-3 rounded-[14px] bg-[#f2f2f2] p-1 text-black/60">
+          {EMAIL_TEMPLATE_ORDER.map((templateKey) => (
+            <TabsTrigger
+              key={templateKey}
+              value={templateKey}
+              className="rounded-[11px] py-2 text-sm font-semibold data-[state=active]:bg-white data-[state=active]:text-[#4a56dd] data-[state=active]:shadow-sm"
+            >
+              {TEMPLATE_TAB_LABELS[templateKey]}
+            </TabsTrigger>
+          ))}
         </TabsList>
 
-        {(["registration_confirmation", "registration_reminder"] as EmailTemplateKey[]).map(
+        {EMAIL_TEMPLATE_ORDER.map(
           (templateKey) => {
             const draft = drafts[templateKey];
             const template = templates.find((item) => item.templateKey === templateKey);
+            const templateVariables =
+              templateKey === "credit_expiry_reminder"
+                ? CREDIT_EXPIRY_TEMPLATE_VARIABLES
+                : REGISTRATION_TEMPLATE_VARIABLES;
 
             return (
               <TabsContent key={templateKey} value={templateKey} className="mt-0 space-y-6">
@@ -278,7 +305,7 @@ export function AdminEmailsTab() {
                     <div className="rounded-2xl border bg-white p-4">
                       <h4 className="mb-3 text-sm font-semibold">Variables disponibles</h4>
                       <ul className="space-y-2 text-sm">
-                        {TEMPLATE_VARIABLES.map((variable) => (
+                        {templateVariables.map((variable) => (
                           <li key={variable.key} className="flex items-start justify-between gap-3">
                             <div>
                               <button
